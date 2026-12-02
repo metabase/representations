@@ -6,7 +6,10 @@ description: >
   deletes one row of a table: the table its `implicit` entry names, or, for an
   action of a model, the model card's table. Attaching any action to a model is
   deprecated. Exactly one of `implicit` and `query` holds the action's
-  definition, the one its `type` names.
+  definition, the one its `type` names. An HTTP action calls an external HTTP
+  API and belongs to no collection: an `http_action` defines its own request in
+  `http_action`, and an `http_action_provider` configures a template that
+  Metabase ships in `http_action_provider`.
 type: object
 required:
   - name
@@ -21,14 +24,19 @@ properties:
     $ref: "common/id.yaml#/$defs/entity_id"
   type:
     type: string
-    description: Which of `implicit` or `query` defines the action
+    description: >
+      Which of `implicit`, `query`, `http_action` or `http_action_provider`
+      defines the action
     enum:
       - implicit
       - query
+      - http_action
+      - http_action_provider
   collection_id:
     description: >
       Collection FK (entity_id); null for the root collection. An action with a
-      model is always in its model's collection.
+      model is always in its model's collection. An HTTP action has none: absent
+      or null.
     type: [string, "null"]
     if: { type: string }
     then: { $ref: "common/id.yaml#/$defs/entity_id" }
@@ -102,10 +110,17 @@ properties:
         dataset_query:
           description: The native query the action runs, with its template tags
           $ref: "common/query.yaml"
+  http_action:
+    description: The definition of an action of type `http_action`; omit it for any other type
+    $ref: "#/$defs/http_action"
+  http_action_provider:
+    description: The definition of an action of type `http_action_provider`; omit it for any other type
+    $ref: "#/$defs/http_action_provider"
   parameters:
     type: array
     description: >
-      The action's inputs. A query action maps each one to a template tag of
+      The action's inputs. An HTTP action has none here: its typed parameters
+      are in its `http_action` map or its template. A query action maps each one to a template tag of
       its query; an implicit action's are computed from its table's fields
       (without sensitive and retired ones) or its model's, and stored empty.
     items:
@@ -214,4 +229,263 @@ allOf:
             implicit: { type: array, items: { type: object, required: [table_id], properties: { table_id: { type: array } } } }
   - if: { properties: { type: { const: query } }, required: [type] }
     then: { required: [query], properties: { query: { type: array, minItems: 1 } } }
+  - if: { properties: { type: { enum: [http_action, http_action_provider] } }, required: [type] }
+    then:
+      properties:
+        collection_id: { type: "null" }
+        parameters: { type: array, maxItems: 0 }
+  - if: { properties: { type: { const: http_action } }, required: [type] }
+    then: { required: [http_action] }
+  - if: { properties: { type: { const: http_action_provider } }, required: [type] }
+    then: { required: [http_action_provider] }
 additionalProperties: true
+$defs:
+  name:
+    type: string
+    description: A name a template refers to a secret or an env value by, or a parameter's slug
+    maxLength: 254
+    pattern: ^[A-Za-z][A-Za-z0-9_]*$
+  key:
+    type: string
+    description: A key of a map that names a parameter or a template's slot
+    pattern: ^[A-Za-z][A-Za-z0-9_]*$
+  response_path:
+    type: string
+    description: >
+      A path into a response body: `a.b`, `a[0]` or `a['x.y']`, with no filters
+      or wildcards
+    minLength: 1
+  timeout_ms:
+    type: integer
+    description: Request timeout in milliseconds (default 10000)
+    minimum: 1
+    maximum: 30000
+  string_map:
+    type: object
+    description: A map of name to template string
+    additionalProperties: { type: string }
+  parameter_base:
+    type: object
+    required: [slug, type]
+    properties:
+      slug: { $ref: "#/$defs/name" }
+      name: { type: string }
+      description: { type: [string, "null"] }
+      required: { type: boolean }
+      hidden:
+        type: boolean
+        description: Not shown to the caller; with a `default`, a fixed value the caller can't set
+  parameter:
+    description: A typed parameter of an HTTP action, checked on the server before the call
+    type: object
+    required: [slug, type]
+    properties:
+      type:
+        enum: [string, integer, number, boolean, date, datetime, enum]
+    allOf:
+      - if: { properties: { type: { const: string } }, required: [type] }
+        then:
+          $ref: "#/$defs/parameter_base"
+          unevaluatedProperties: false
+          properties:
+            type: { const: string }
+            default: { type: string }
+            max_length: { type: integer, minimum: 1 }
+      - if: { properties: { type: { const: integer } }, required: [type] }
+        then:
+          $ref: "#/$defs/parameter_base"
+          unevaluatedProperties: false
+          properties:
+            type: { const: integer }
+            default: { type: integer }
+            min: { type: integer }
+            max: { type: integer }
+      - if: { properties: { type: { const: number } }, required: [type] }
+        then:
+          $ref: "#/$defs/parameter_base"
+          unevaluatedProperties: false
+          properties:
+            type: { const: number }
+            default: { type: number }
+            min: { type: number }
+            max: { type: number }
+      - if: { properties: { type: { const: boolean } }, required: [type] }
+        then:
+          $ref: "#/$defs/parameter_base"
+          unevaluatedProperties: false
+          properties:
+            type: { const: boolean }
+            default: { type: boolean }
+      - if: { properties: { type: { enum: [date, datetime] } }, required: [type] }
+        then:
+          $ref: "#/$defs/parameter_base"
+          unevaluatedProperties: false
+          properties:
+            type: { enum: [date, datetime] }
+            default: { type: string }
+      - if: { properties: { type: { const: enum } }, required: [type] }
+        then:
+          $ref: "#/$defs/parameter_base"
+          required: [values]
+          unevaluatedProperties: false
+          properties:
+            type: { const: enum }
+            values: { type: array, minItems: 1, items: { type: string } }
+            default: { type: string }
+  body:
+    description: >
+      The request body by `type`: `json` with any JSON value but null as its
+      `content`, `form` with a map of name to template, `text` with one
+      template, or `none`
+    type: object
+    required: [type]
+    oneOf:
+      - type: object
+        required: [type, content]
+        additionalProperties: false
+        properties:
+          type: { const: json }
+          content: { not: { type: "null" } }
+      - type: object
+        required: [type, content]
+        additionalProperties: false
+        properties:
+          type: { const: form }
+          content: { $ref: "#/$defs/string_map" }
+      - type: object
+        required: [type, content]
+        additionalProperties: false
+        properties:
+          type: { const: text }
+          content: { type: string }
+      - type: object
+        additionalProperties: false
+        properties:
+          type: { const: none }
+  request:
+    description: >
+      The request an HTTP action sends. The `url`, header and query values, and
+      the strings of the body are templates with `{{namespace.name}}`
+      placeholders and `[[optional]]` blocks.
+    type: object
+    required: [method, url]
+    additionalProperties: false
+    properties:
+      method: { enum: [GET, POST, PUT, PATCH, DELETE] }
+      url: { type: string, minLength: 1, pattern: \S }
+      headers: { $ref: "#/$defs/string_map" }
+      query: { $ref: "#/$defs/string_map" }
+      body: { $ref: "#/$defs/body" }
+      timeout_ms: { $ref: "#/$defs/timeout_ms" }
+      sign_identity:
+        type: boolean
+        description: Send the user's identity as a signed `X-Metabase-Identity` header
+  result_field:
+    description: >
+      A field of the response's `result`: its type alone, which reads the
+      top-level field of the result field's name, or an object with the `type`
+      and the `path` to read it from. An `enum` has its `values`.
+    oneOf:
+      - enum: [string, integer, number, boolean, json]
+      - type: object
+        required: [type]
+        additionalProperties: false
+        properties:
+          type: { enum: [string, integer, number, boolean, json] }
+          path: { $ref: "#/$defs/response_path" }
+      - type: object
+        required: [type, values]
+        additionalProperties: false
+        properties:
+          type: { const: enum }
+          path: { $ref: "#/$defs/response_path" }
+          values: { type: array, minItems: 1, items: { type: string } }
+  response:
+    type: object
+    additionalProperties: false
+    properties:
+      success_status:
+        type: array
+        description: Statuses that count as success (any 2xx when omitted)
+        minItems: 1
+        items: { type: integer, minimum: 100, maximum: 599 }
+      error_message:
+        description: Path of the error message in an error body
+        $ref: "#/$defs/response_path"
+      result:
+        type: object
+        description: The only fields that reach the caller, by name
+        additionalProperties: { $ref: "#/$defs/result_field" }
+  http_action:
+    description: >
+      The definition of an action of type `http_action`: its typed parameters,
+      the names of the secrets and env values it uses, the request it sends and
+      how it reads the response.
+    type: object
+    required: [request]
+    additionalProperties: false
+    properties:
+      parameters:
+        type: array
+        items: { $ref: "#/$defs/parameter" }
+      secrets:
+        type: array
+        description: Names of the instance secrets the request's `{{secrets.*}}` placeholders read
+        items: { $ref: "#/$defs/name" }
+      env:
+        type: array
+        description: Names of the instance env values the request's `{{env.*}}` placeholders read
+        items: { $ref: "#/$defs/name" }
+      request: { $ref: "#/$defs/request" }
+      response: { $ref: "#/$defs/response" }
+  provider_parameter:
+    description: How an action narrows a parameter of its template
+    type: object
+    additionalProperties: false
+    properties:
+      name: { type: string }
+      description: { type: [string, "null"] }
+      required: { type: boolean }
+      hidden: { type: boolean }
+      default: { type: [string, number, boolean] }
+      min: { type: number }
+      max: { type: number }
+      max_length: { type: integer, minimum: 1 }
+      values: { type: array, minItems: 1, items: { type: string } }
+  http_action_provider:
+    description: >
+      The definition of an action of type `http_action_provider`: the template
+      it uses, as `provider/template`, the values of the template's config, the
+      secret and env value each of the template's slots reads when it isn't the
+      one the slot names, how it narrows the template's parameters, and its
+      timeout and identity overrides.
+    type: object
+    required: [template]
+    additionalProperties: false
+    properties:
+      template:
+        type: string
+        description: The shipped template, as `provider/template`
+        pattern: ^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$
+      config:
+        type: object
+        description: The values of the template's config, which may hold literals and `{{env.*}}`
+        propertyNames: { $ref: "#/$defs/key" }
+        additionalProperties: { type: [string, number, boolean] }
+      secrets:
+        type: object
+        description: Slot of the template's provider to the name of the instance secret it reads
+        propertyNames: { $ref: "#/$defs/key" }
+        additionalProperties: { $ref: "#/$defs/name" }
+      env:
+        type: object
+        description: Slot of the template's provider to the name of the instance env value it reads
+        propertyNames: { $ref: "#/$defs/key" }
+        additionalProperties: { $ref: "#/$defs/name" }
+      parameters:
+        type: object
+        description: How the action narrows the template's parameters, by slug
+        propertyNames: { $ref: "#/$defs/key" }
+        additionalProperties: { $ref: "#/$defs/provider_parameter" }
+      timeout_ms: { $ref: "#/$defs/timeout_ms" }
+      sign_identity: { type: boolean }

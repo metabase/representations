@@ -1,0 +1,16 @@
+name: postToSlack
+description: Post a message to the support channel
+entity_id: sLaCkPoStMeSsAgE0ExA1
+type: http_action_provider
+http_action_provider:
+  template: slack/post_message
+  config:
+    channel: C0123456789
+  secrets:
+    slack_bot_token: slack_bot_token_support
+  parameters:
+    text: { max_length: 500 }
+    thread_ts: { hidden: true, default: "" }
+  timeout_ms: 8000
+serdes/meta:
+  - model: Action

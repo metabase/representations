@@ -57,6 +57,15 @@ properties:
     items:
       type: string
       pattern: ^\s*[Hh][Tt][Tt][Pp][Ss]?://(?:\*\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?::[0-9]+)?/*\s*$
+  allowed_actions:
+    type: array
+    description: >
+      Entity ids of the HTTP actions (`http_action` or `http_action_provider`)
+      the app may call, each once. An id need not name an action of the
+      instance. The export writes them sorted in byte order.
+    uniqueItems: true
+    items:
+      $ref: "common/id.yaml#/$defs/entity_id"
   serdes/meta:
     type: array
     description: Identity path for serialization, a single `DataApp` entry

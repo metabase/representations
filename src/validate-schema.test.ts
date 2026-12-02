@@ -6,6 +6,7 @@ import {
   rmSync,
   writeFileSync,
 } from "fs";
+import { globSync } from "glob";
 import yaml from "js-yaml";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
@@ -135,6 +136,128 @@ describe("validateSchema", () => {
         ],
       ])("accepts %s", (_, action) => {
         expect(validateAction(action).failed).toBe(0);
+      });
+    });
+
+    describe("HTTP actions", () => {
+      const httpExample = (file: string): Record<string, unknown> =>
+        yaml.load(
+          readFileSync(join(EXAMPLES, "actions", file), "utf8"),
+        ) as Record<string, unknown>; // Example actions are YAML maps.
+
+      const validateAction = (action: Record<string, unknown>) => {
+        mkdirSync(join(workdir, "actions"), { recursive: true });
+        writeFileSync(
+          join(workdir, "actions", "action.yaml"),
+          yaml.dump(action),
+        );
+        return validateSchema({ folder: workdir });
+      };
+
+      const without = (action: Record<string, unknown>, key: string) => {
+        const { [key]: _removed, ...rest } = action;
+        return rest;
+      };
+
+      it.each(
+        globSync("*.yaml", { cwd: join(EXAMPLES, "actions") }).map((file) => [
+          file,
+        ]),
+      )("accepts the example %s", (file) => {
+        expect(validateAction(httpExample(file)).failed).toBe(0);
+      });
+
+      it.each([
+        ["a null collection", { collection_id: null }],
+        ["a creator", { creator_id: "admin@example.com" }],
+        ["empty top-level parameters", { parameters: [] }],
+      ])("accepts an http_action with %s", (_, extra) => {
+        expect(
+          validateAction({ ...httpExample("request_discount.yaml"), ...extra })
+            .failed,
+        ).toBe(0);
+      });
+
+      it.each([
+        [
+          "the removed http type",
+          { ...httpExample("request_discount.yaml"), type: "http" },
+        ],
+        [
+          "a collection",
+          {
+            ...httpExample("request_discount.yaml"),
+            collection_id: "cOlQuErIeS0ExAmPlE2x1",
+          },
+        ],
+        [
+          "top-level parameters",
+          {
+            ...httpExample("request_discount.yaml"),
+            parameters: [{ id: "deal_id", type: "number/=" }],
+          },
+        ],
+        [
+          "a template action without its http_action_provider key",
+          without(httpExample("post_to_slack.yaml"), "http_action_provider"),
+        ],
+        [
+          "an http_action without its http_action key",
+          without(httpExample("request_discount.yaml"), "http_action"),
+        ],
+        [
+          "a request without a url",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: { request: { method: "GET" } },
+          },
+        ],
+        [
+          "an unknown method",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: { request: { method: "TRACE", url: "http://x" } },
+          },
+        ],
+        [
+          "a parameter of an unknown type",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [{ slug: "a", type: "uuid" }],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "an enum parameter without values",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [{ slug: "a", type: "enum" }],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a template that isn't provider/template",
+          {
+            ...httpExample("post_to_slack.yaml"),
+            http_action_provider: { template: "post_message" },
+          },
+        ],
+        [
+          "a timeout over 30 seconds",
+          {
+            ...httpExample("post_to_slack.yaml"),
+            http_action_provider: {
+              template: "slack/post_message",
+              timeout_ms: 30001,
+            },
+          },
+        ],
+      ])("rejects an action with %s", (_, action) => {
+        expect(validateAction(action).failed).toBe(1);
       });
     });
 
