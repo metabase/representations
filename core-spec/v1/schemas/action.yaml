@@ -336,7 +336,8 @@ $defs:
     description: >
       The request body by `type`: `json` with any JSON value but null as its
       `content`, `form` with a map of name to template, `text` with one
-      template, or `none`
+      template, `graphql` with a `query` that is sent as written and optional
+      `variables`, or `none`
     type: object
     required: [type]
     oneOf:
@@ -359,6 +360,19 @@ $defs:
           type: { const: text }
           content: { type: string }
       - type: object
+        required: [type, query]
+        additionalProperties: false
+        properties:
+          type: { const: graphql }
+          query:
+            type: string
+            description: The GraphQL document, sent as written and never templated
+            minLength: 1
+            pattern: \S
+          variables:
+            type: object
+            description: A map filled in as a `json` body's content is
+      - type: object
         additionalProperties: false
         properties:
           type: { const: none }
@@ -380,6 +394,13 @@ $defs:
       sign_identity:
         type: boolean
         description: Send the user's identity as a signed `X-Metabase-Identity` header
+    if: { properties: { method: { const: GET } }, required: [method] }
+    then:
+      properties:
+        body:
+          type: object
+          properties:
+            type: { const: none }
   result_field:
     description: >
       A field of the response's `result`: its type alone, which reads the
@@ -400,6 +421,30 @@ $defs:
           type: { const: enum }
           path: { $ref: "#/$defs/response_path" }
           values: { type: array, minItems: 1, items: { type: string } }
+  cache:
+    description: How long the `result` of a success may be reused, in seconds
+    type: object
+    required: [ttl_seconds]
+    additionalProperties: false
+    properties:
+      ttl_seconds: { type: integer, minimum: 1, maximum: 3600 }
+  failure_condition:
+    description: >
+      A condition that makes a response with a success status a failure:
+      `{path}` matches a value that isn't missing, null, `false`, `""`, `[]` or
+      `{}`; `{path, equals}` a value that equals `equals` as JSON; `{path,
+      absent: true}` a path that finds nothing or a null. `equals` and `absent`
+      can't both be set.
+    type: object
+    required: [path]
+    additionalProperties: false
+    properties:
+      path: { $ref: "#/$defs/response_path" }
+      equals:
+        description: Any JSON value but null
+        not: { type: "null" }
+      absent: { const: true }
+    not: { required: [equals, absent] }
   response:
     type: object
     additionalProperties: false
@@ -412,10 +457,21 @@ $defs:
       error_message:
         description: Path of the error message in an error body
         $ref: "#/$defs/response_path"
+      failure_when:
+        type: array
+        description: >
+          Conditions that make a response with a success status a failure; any
+          match fails it. A GraphQL action without it uses `[{path: errors}]`.
+        items: { $ref: "#/$defs/failure_condition" }
       result:
         type: object
         description: The only fields that reach the caller, by name
         additionalProperties: { $ref: "#/$defs/result_field" }
+      cache:
+        description: >
+          How long the `result` of a success may be reused; none is kept
+          without it
+        $ref: "#/$defs/cache"
   http_action:
     description: >
       The definition of an action of type `http_action`: its typed parameters,
@@ -438,6 +494,19 @@ $defs:
         items: { $ref: "#/$defs/name" }
       request: { $ref: "#/$defs/request" }
       response: { $ref: "#/$defs/response" }
+    if:
+      properties:
+        request:
+          type: object
+          properties: { method: { enum: [PUT, PATCH, DELETE] } }
+          required: [method]
+      required: [request]
+    then:
+      properties:
+        response:
+          description: A write method keeps no cache
+          type: object
+          not: { required: [cache] }
   provider_parameter:
     description: How an action narrows a parameter of its template
     type: object
@@ -489,3 +558,9 @@ $defs:
         additionalProperties: { $ref: "#/$defs/provider_parameter" }
       timeout_ms: { $ref: "#/$defs/timeout_ms" }
       sign_identity: { type: boolean }
+      cache:
+        description: >
+          `false` to keep no result, or a TTL that lowers the template's
+        oneOf:
+          - { const: false }
+          - { $ref: "#/$defs/cache" }
