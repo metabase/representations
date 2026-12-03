@@ -2430,7 +2430,7 @@ Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\
 | `result` | map | No | The only fields that reach the caller, by name. A value is a type (`string`, `integer`, `number`, `boolean`, `json`), which reads the top-level field of that name, or `{type, path}`, or `{type: enum, values, path}` |
 | `cache` | map | No | `{ttl_seconds}`, an integer from 1 to 3600: how long the `result` of a success may be reused. Nothing is kept without it, and a failure is never kept |
 
-The schema can't check three rules of `cache`, which Metabase refuses when the action is saved: a `{{request.id}}` anywhere in the request (every run's key differs, so nothing could be reused), a cache on a write (a GraphQL `mutation` or `subscription`; the schema refuses `PUT`, `PATCH` and `DELETE`, since a reuse would skip a write), and, on a template action, a `ttl_seconds` that isn't lower than the template's. An action made from a template can't set `failure_when`, or anything else in `response`.
+The schema can't check three rules of `cache`, which Metabase refuses when the action is saved: a `{{request.id}}` anywhere in the request (every run's key differs, so nothing could be reused), a cache on a write (a GraphQL `mutation` or `subscription`; the schema refuses `PUT`, `PATCH` and `DELETE`, since a reuse would skip a write), and, on a template action, a `ttl_seconds` higher than the template's (an equal one is allowed). An action made from a template can't set `failure_when`, or anything else in `response`.
 
 A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards.
 
