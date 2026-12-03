@@ -357,6 +357,53 @@ describe("validateSchema", () => {
             body: { type: "none" },
           }),
         ],
+        [
+          "a list parameter with limits and an array default",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                {
+                  slug: "a",
+                  type: "list",
+                  items: { type: "integer", min: 1, max: 9 },
+                  min_items: 0,
+                  max_items: 1000,
+                  default: [1, 2],
+                },
+                {
+                  slug: "b",
+                  type: "list",
+                  items: { type: "enum", values: ["x"] },
+                },
+                {
+                  slug: "c",
+                  type: "list",
+                  items: { type: "string", max_length: 5 },
+                },
+                { slug: "d", type: "list", items: { type: "datetime" } },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a template list override",
+          {
+            ...httpExample("post_to_slack.yaml"),
+            http_action_provider: {
+              template: "slack/post_message",
+              parameters: {
+                ids: {
+                  min_items: 1,
+                  max_items: 5,
+                  items: { max_length: 3, min: 1, max: 2, values: ["a"] },
+                  default: ["a"],
+                },
+              },
+            },
+          },
+        ],
         ["a template with cache: false", withProviderCache(false)],
         [
           "a template with a lower cache",
@@ -424,6 +471,165 @@ describe("validateSchema", () => {
             http_action: {
               parameters: [{ slug: "a", type: "enum" }],
               request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list parameter without items",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [{ slug: "a", type: "list" }],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list of booleans",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                { slug: "a", type: "list", items: { type: "boolean" } },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list of lists",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                {
+                  slug: "a",
+                  type: "list",
+                  items: { type: "list", items: { type: "string" } },
+                },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list of enums without values",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                { slug: "a", type: "list", items: { type: "enum" } },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list item with a default",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                {
+                  slug: "a",
+                  type: "list",
+                  items: { type: "string", default: "x" },
+                },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list with max_items over 1000",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                {
+                  slug: "a",
+                  type: "list",
+                  items: { type: "string" },
+                  max_items: 1001,
+                },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list with a negative min_items",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                {
+                  slug: "a",
+                  type: "list",
+                  items: { type: "string" },
+                  min_items: -1,
+                },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list with a scalar default",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                {
+                  slug: "a",
+                  type: "list",
+                  items: { type: "string" },
+                  default: "x",
+                },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "max_items on a string parameter",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [{ slug: "a", type: "string", max_items: 3 }],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a string list item with a numeric limit",
+          {
+            ...httpExample("whoami.yaml"),
+            http_action: {
+              parameters: [
+                { slug: "a", type: "list", items: { type: "string", min: 1 } },
+              ],
+              request: { method: "GET", url: "http://x" },
+            },
+          },
+        ],
+        [
+          "a list config entry in a template action",
+          {
+            ...httpExample("post_to_slack.yaml"),
+            http_action_provider: {
+              template: "slack/post_message",
+              config: { ids: ["a"] },
+            },
+          },
+        ],
+        [
+          "a list override items with a type",
+          {
+            ...httpExample("post_to_slack.yaml"),
+            http_action_provider: {
+              template: "slack/post_message",
+              parameters: { ids: { items: { type: "string" } } },
             },
           },
         ],
