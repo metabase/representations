@@ -1,0 +1,25 @@
+name: getDeal
+description: Read a deal from the CRM, keeping the answer for five minutes
+entity_id: gEtDeAlFrOmThEcRm0ExA
+type: http_action
+http_action:
+  parameters:
+  - slug: deal_id
+    type: integer
+    required: true
+  secrets: [crm_api_token]
+  env: [crm_base_url]
+  request:
+    method: GET
+    url: "{{env.crm_base_url}}/api/v2/deals/{{params.deal_id}}"
+    headers:
+      Authorization: "Bearer {{secrets.crm_api_token}}"
+  response:
+    error_message: error.message
+    result:
+      name: string
+      stage: { path: stage.name, type: string }
+    cache:
+      ttl_seconds: 300
+serdes/meta:
+- model: Action
