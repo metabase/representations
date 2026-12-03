@@ -1,0 +1,38 @@
+name: listProjects
+description: Read the first projects from Linear, keeping the answer for a minute
+entity_id: lIsTpRoJeCtSfRoMlInEa
+type: http_action
+http_action:
+  parameters:
+  - slug: first
+    type: integer
+    default: 25
+    min: 1
+    max: 100
+  secrets: [linear_api_key]
+  env: [linear_api_url]
+  request:
+    method: POST
+    url: "{{env.linear_api_url}}/graphql"
+    headers:
+      Authorization: "{{secrets.linear_api_key}}"
+    body:
+      type: graphql
+      query: |
+        query Projects($first: Int) {
+          projects(first: $first) {
+            nodes { id name state }
+          }
+        }
+      variables:
+        first: "{{params.first}}"
+  response:
+    failure_when:
+    - path: errors
+    error_message: errors[0].message
+    result:
+      projects: { path: data.projects.nodes, type: json }
+    cache:
+      ttl_seconds: 60
+serdes/meta:
+- model: Action

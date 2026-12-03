@@ -447,6 +447,194 @@ describe("validateSchema", () => {
         ).toBe(0);
       });
 
+      const withResponse = (response: Record<string, unknown>) => {
+        const action = httpExample("request_discount.yaml");
+        return {
+          ...action,
+          http_action: {
+            ...(action.http_action as Record<string, unknown>),
+            response,
+          },
+        };
+      };
+
+      const withRequest = (request: Record<string, unknown>, response = {}) => {
+        const action = httpExample("whoami.yaml");
+        return {
+          ...action,
+          http_action: {
+            ...(action.http_action as Record<string, unknown>),
+            request,
+            response,
+          },
+        };
+      };
+
+      const graphql = (body: Record<string, unknown>) =>
+        withRequest({
+          method: "POST",
+          url: "http://x",
+          body: { type: "graphql", ...body },
+        });
+
+      const withProviderCache = (cache: unknown) => ({
+        ...httpExample("post_to_slack.yaml"),
+        http_action_provider: { template: "slack/post_message", cache },
+      });
+
+      function invalidResponseAndBodyCases(): [string, Record<string, any>][] {
+        return [
+          ["a ttl_seconds of 0", withResponse({ cache: { ttl_seconds: 0 } })],
+          [
+            "a ttl_seconds of 3601",
+            withResponse({ cache: { ttl_seconds: 3601 } }),
+          ],
+          [
+            "a string ttl_seconds",
+            withResponse({ cache: { ttl_seconds: "300" } }),
+          ],
+          [
+            "another key in cache",
+            withResponse({ cache: { ttl_seconds: 60, stale: true } }),
+          ],
+          ["an empty cache", withResponse({ cache: {} })],
+          ["cache: true", withResponse({ cache: true })],
+          ["cache: false on an http_action", withResponse({ cache: false })],
+          ...["PUT", "PATCH", "DELETE"].map(
+            (method): [string, Record<string, any>] => [
+              `a cache on ${method}`,
+              withRequest(
+                { method, url: "http://x" },
+                { cache: { ttl_seconds: 60 } },
+              ),
+            ],
+          ),
+          ["cache: true on a template", withProviderCache(true)],
+          [
+            "a template cache over an hour",
+            withProviderCache({ ttl_seconds: 3601 }),
+          ],
+          [
+            "a failure_when that isn't a list",
+            withResponse({ failure_when: { path: "ok" } }),
+          ],
+          [
+            "a failure_when path that isn't a string",
+            withResponse({ failure_when: [{ path: 1 }] }),
+          ],
+          [
+            "a failure_when path that is empty",
+            withResponse({ failure_when: [{ path: "" }] }),
+          ],
+          [
+            "a failure_when without a path",
+            withResponse({ failure_when: [{ equals: false }] }),
+          ],
+          [
+            "another key in a failure_when entry",
+            withResponse({ failure_when: [{ path: "ok", not: true }] }),
+          ],
+          [
+            "failure_when equals null",
+            withResponse({ failure_when: [{ path: "ok", equals: null }] }),
+          ],
+          [
+            "failure_when absent false",
+            withResponse({ failure_when: [{ path: "ok", absent: false }] }),
+          ],
+          [
+            "failure_when with equals and absent",
+            withResponse({
+              failure_when: [{ path: "ok", equals: 1, absent: true }],
+            }),
+          ],
+          ["a graphql body without a query", graphql({})],
+          ["a graphql body with an empty query", graphql({ query: "" })],
+          ["a graphql body with a blank query", graphql({ query: "  " })],
+          [
+            "a graphql body with a non-string query",
+            graphql({ query: { a: 1 } }),
+          ],
+          [
+            "a graphql body with content",
+            graphql({ query: "{ a }", content: "x" }),
+          ],
+          [
+            "graphql variables that aren't an object",
+            graphql({ query: "{ a }", variables: [1] }),
+          ],
+          [
+            "graphql variables that are a string",
+            graphql({ query: "{ a }", variables: "x" }),
+          ],
+          [
+            "a GET with a graphql body",
+            withRequest({
+              method: "GET",
+              url: "http://x",
+              body: { type: "graphql", query: "{ a }" },
+            }),
+          ],
+          [
+            "a GET with a json body",
+            withRequest({
+              method: "GET",
+              url: "http://x",
+              body: { type: "json", content: {} },
+            }),
+          ],
+        ];
+      }
+
+      it.each([
+        ["a cache", withResponse({ cache: { ttl_seconds: 3600 } })],
+        ["the lowest cache", withResponse({ cache: { ttl_seconds: 1 } })],
+        [
+          "a cache on a POST",
+          withRequest(
+            { method: "POST", url: "http://x" },
+            { cache: { ttl_seconds: 60 } },
+          ),
+        ],
+        ["an empty failure_when", withResponse({ failure_when: [] })],
+        [
+          "every kind of failure condition",
+          withResponse({
+            failure_when: [
+              { path: "errors" },
+              { path: "ok", equals: false },
+              { path: "data", equals: { a: [1, "b", null] } },
+              { path: "data.x", equals: 0 },
+              { path: "data.projects", absent: true },
+            ],
+          }),
+        ],
+        ["a graphql body", graphql({ query: "{ a }" })],
+        [
+          "a graphql body with variables",
+          graphql({ query: "{ a }", variables: { n: "{{params.n}}" } }),
+        ],
+        [
+          "a graphql query with braces and escapes as text",
+          graphql({ query: "{ a(b: [[1]]) { c }}} \\{{x}}" }),
+        ],
+        [
+          "a GET with a none body",
+          withRequest({
+            method: "GET",
+            url: "http://x",
+            body: { type: "none" },
+          }),
+        ],
+        ["a template with cache: false", withProviderCache(false)],
+        [
+          "a template with a lower cache",
+          withProviderCache({ ttl_seconds: 30 }),
+        ],
+      ])("accepts an http action with %s", (_, action) => {
+        expect(validateAction(action).failed).toBe(0);
+      });
+
       it.each([
         [
           "the removed http type",
@@ -525,6 +713,7 @@ describe("validateSchema", () => {
             },
           },
         ],
+        ...invalidResponseAndBodyCases(),
       ])("rejects an action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(1);
       });

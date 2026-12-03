@@ -2412,11 +2412,13 @@ Secrets and env values are instance configuration. An HTTP action names them and
 | `url` | string | Yes | A template. Its scheme and host must be literal or come from `{{env.*}}` |
 | `headers` | map | No | Header name to template |
 | `query` | map | No | Query parameter name to template, appended to any query in `url`. A list value repeats the key, and an optional value that is missing drops it |
-| `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default) |
+| `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
 | `timeout_ms` | integer | No | 1 to 30000, default 10000 |
 | `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header |
 
 Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `env.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id`, `action.entity_id`, and, in a template only, `config.*`. A value is rendered once and never parsed again.
+
+Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\` is one backslash, and an odd last `\` makes the pair literal text, so `\{{` is the text `{{` and `\\{{params.n}}` is a backslash followed by the value. Backslashes anywhere else stay as written. A lone `}}` or `]]` is text without an escape. An unescaped lone `{{` or `[[` is refused. In YAML, plain, single-quoted and block (`|`) scalars keep the backslash (`text: 'Use \{{name}} as is'`); a double-quoted scalar needs `\\{{`. JSON is `"\\{{"`. A `graphql` `query` is not template text, so nothing in it is escaped, but text in it that names a placeholder of a known namespace (`{{params.x}}`) is refused: pass values as `$name` through `variables`. Metabase reads the escapes, the query check and the GraphQL defaults below; the schema doesn't check them.
 
 `response`:
 
@@ -2424,7 +2426,11 @@ Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The n
 |-------|------|----------|-------------|
 | `success_status` | array | No | Statuses that count as success, 100 to 599; any 2xx when omitted |
 | `error_message` | string | No | Path of the error message in an error body |
+| `failure_when` | array | No | Conditions that make a response with a success status a failure; any match fails it. Each is `{path}` (matches a value that isn't missing, null, `false`, `""`, `[]` or `{}`), `{path, equals}` (matches a value that equals `equals` as JSON; `equals` can't be null) or `{path, absent: true}` (matches a path that finds nothing or a null). `equals` and `absent` can't both be set. An action without it that sends a `graphql` body uses `[{path: errors}]`, and without `error_message` uses `errors[0].message`; an action's own list replaces the default, and `[]` means no conditions |
 | `result` | map | No | The only fields that reach the caller, by name. A value is a type (`string`, `integer`, `number`, `boolean`, `json`), which reads the top-level field of that name, or `{type, path}`, or `{type: enum, values, path}` |
+| `cache` | map | No | `{ttl_seconds}`, an integer from 1 to 3600: how long the `result` of a success may be reused. Nothing is kept without it, and a failure is never kept |
+
+The schema can't check three rules of `cache`, which Metabase refuses when the action is saved: a `{{request.id}}` anywhere in the request (every run's key differs, so nothing could be reused), a cache on a write (a GraphQL `mutation` or `subscription`; the schema refuses `PUT`, `PATCH` and `DELETE`, since a reuse would skip a write), and, on a template action, a `ttl_seconds` that isn't lower than the template's. An action made from a template can't set `failure_when`, or anything else in `response`.
 
 A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards.
 
@@ -2439,6 +2445,7 @@ A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards.
 | `parameters` | map | No | Narrows the template's parameters by slug: `name`, `description`, `required`, `hidden`, `default`, `min`, `max`, `max_length`, `values` |
 | `timeout_ms` | integer | No | Overrides the template's timeout, 1 to 30000 |
 | `sign_identity` | boolean | No | Overrides the template's identity setting |
+| `cache` | `false` or map | No | `false` keeps no result of the template's; `{ttl_seconds}` lowers the template's TTL (Metabase refuses a higher one) |
 
 **HTTP action** (`actions/request_discount.yaml`):
 
@@ -2485,7 +2492,9 @@ serdes/meta:
 - model: Action
 ```
 
-**HTTP action that uses a template** (`actions/post_to_slack.yaml`):
+**HTTP action that reads GraphQL** (`actions/list_projects.yaml`): a `graphql` body, the default failure condition listed out, and a cache of a minute. See also `actions/get_deal.yaml` for a cached `GET`.
+
+**HTTP action that uses a template** (`actions/post_to_slack.yaml`). The template, which Metabase ships and which isn't part of the representation, fails on Slack's `200 {ok: false, error}` with `response: {error_message: error, failure_when: [{path: ok, equals: false}]}`:
 
 ```yaml
 name: postToSlack
