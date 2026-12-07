@@ -72,7 +72,11 @@ describe("validateSchema", () => {
         "custom_viz_plugin.yaml",
       ],
       ["actions", ["actions"], "broken.yaml"],
-      ["HTTP actions", ["http-actions"], "broken.yaml"],
+      [
+        "HTTP actions in a Data actions folder",
+        ["collections", "data_actions", "discounts"],
+        "broken.yaml",
+      ],
     ])("validates %s", (_, dirs, file) => {
       mkdirSync(join(workdir, ...dirs), { recursive: true });
       writeFileSync(join(workdir, ...dirs, file), "name: Broken\n");
@@ -344,6 +348,16 @@ describe("validateSchema", () => {
       });
     });
 
+    it("doesn't read a top-level http-actions folder", () => {
+      mkdirSync(join(workdir, "http-actions"), { recursive: true });
+      writeFileSync(
+        join(workdir, "http-actions", "broken.yaml"),
+        "name: Broken\n",
+      );
+
+      expect(validateSchema({ folder: workdir }).results).toEqual([]);
+    });
+
     describe("actions", () => {
       const example = (file: string): Record<string, unknown> =>
         yaml.load(
@@ -412,13 +426,18 @@ describe("validateSchema", () => {
     describe("HTTP actions", () => {
       const httpExample = (file: string): Record<string, unknown> =>
         yaml.load(
-          readFileSync(join(EXAMPLES, "http-actions", file), "utf8"),
+          readFileSync(
+            join(EXAMPLES, "collections", "data_actions", file),
+            "utf8",
+          ),
         ) as Record<string, unknown>; // Example actions are YAML maps.
 
       const validateAction = (action: Record<string, unknown>) => {
-        mkdirSync(join(workdir, "http-actions"), { recursive: true });
+        mkdirSync(join(workdir, "collections", "data_actions"), {
+          recursive: true,
+        });
         writeFileSync(
-          join(workdir, "http-actions", "action.yaml"),
+          join(workdir, "collections", "data_actions", "action.yaml"),
           yaml.dump(action),
         );
         return validateSchema({ folder: workdir });
@@ -429,16 +448,38 @@ describe("validateSchema", () => {
         return rest;
       };
 
-      it.each(
-        globSync("*.yaml", { cwd: join(EXAMPLES, "http-actions") }).map(
-          (file) => [file],
+      const httpExampleFiles = globSync("*.yaml", {
+        cwd: join(EXAMPLES, "collections", "data_actions"),
+      }).filter((file) =>
+        ["http_action", "http_action_provider"].includes(
+          String(httpExample(file).type),
         ),
-      )("accepts the example %s", (file) => {
-        expect(validateAction(httpExample(file)).failed).toBe(0);
+      );
+
+      it("has the six HTTP action examples at the Data actions root", () => {
+        expect(httpExampleFiles.sort()).toEqual([
+          "echo_types.yaml",
+          "get_deal.yaml",
+          "list_projects.yaml",
+          "post_to_slack.yaml",
+          "request_discount.yaml",
+          "whoami.yaml",
+        ]);
       });
+
+      it.each(httpExampleFiles.map((file) => [file]))(
+        "accepts the example %s",
+        (file) => {
+          expect(validateAction(httpExample(file)).failed).toBe(0);
+        },
+      );
 
       it.each([
         ["a null collection", { collection_id: null }],
+        [
+          "a Data actions collection",
+          { collection_id: "cOlQuErIeS0ExAmPlE2x1" },
+        ],
         ["a creator", { creator_id: "admin@example.com" }],
         ["empty top-level parameters", { parameters: [] }],
       ])("accepts an http_action with %s", (_, extra) => {
@@ -687,13 +728,6 @@ describe("validateSchema", () => {
         [
           "the removed http type",
           { ...httpExample("request_discount.yaml"), type: "http" },
-        ],
-        [
-          "a collection",
-          {
-            ...httpExample("request_discount.yaml"),
-            collection_id: "cOlQuErIeS0ExAmPlE2x1",
-          },
         ],
         [
           "top-level parameters",
