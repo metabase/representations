@@ -72,6 +72,7 @@ describe("validateSchema", () => {
         "custom_viz_plugin.yaml",
       ],
       ["actions", ["actions"], "broken.yaml"],
+      ["HTTP actions", ["http-actions"], "broken.yaml"],
     ])("validates %s", (_, dirs, file) => {
       mkdirSync(join(workdir, ...dirs), { recursive: true });
       writeFileSync(join(workdir, ...dirs, file), "name: Broken\n");
@@ -411,13 +412,13 @@ describe("validateSchema", () => {
     describe("HTTP actions", () => {
       const httpExample = (file: string): Record<string, unknown> =>
         yaml.load(
-          readFileSync(join(EXAMPLES, "actions", file), "utf8"),
+          readFileSync(join(EXAMPLES, "http-actions", file), "utf8"),
         ) as Record<string, unknown>; // Example actions are YAML maps.
 
       const validateAction = (action: Record<string, unknown>) => {
-        mkdirSync(join(workdir, "actions"), { recursive: true });
+        mkdirSync(join(workdir, "http-actions"), { recursive: true });
         writeFileSync(
-          join(workdir, "actions", "action.yaml"),
+          join(workdir, "http-actions", "action.yaml"),
           yaml.dump(action),
         );
         return validateSchema({ folder: workdir });
@@ -429,9 +430,9 @@ describe("validateSchema", () => {
       };
 
       it.each(
-        globSync("*.yaml", { cwd: join(EXAMPLES, "actions") }).map((file) => [
-          file,
-        ]),
+        globSync("*.yaml", { cwd: join(EXAMPLES, "http-actions") }).map(
+          (file) => [file],
+        ),
       )("accepts the example %s", (file) => {
         expect(validateAction(httpExample(file)).failed).toBe(0);
       });

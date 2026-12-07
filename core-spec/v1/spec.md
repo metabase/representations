@@ -96,14 +96,15 @@ serdes/meta:
 
 **Important:** Metabase ignores directory structure when importing — all collection relationships are determined solely by each entity's `collection_id` field. The layout below is how Metabase represents user content when exporting; it mirrors the collection hierarchy on disk for readability, but only `collection_id` is authoritative.
 
-Metabase only checks for importable YAML files in these top-level directories: `actions/` (HTTP actions, which belong to no collection), `collections/`, `databases/` (segments and measures, plus each Library-published table's metadata, which this spec doesn't cover), `python_libraries/` (also accepted as `python-libraries/`), `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import.
+Metabase only checks for importable YAML files in these top-level directories: `actions/`, `http-actions/` (HTTP actions, which belong to no collection), `collections/`, `databases/` (segments and measures, plus each Library-published table's metadata, which this spec doesn't cover), `python_libraries/` (also accepted as `python-libraries/`), `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import.
 
 Collections are organized by namespace. The `main` namespace holds regular content (cards, dashboards, etc.), `snippets` holds SQL snippet collections, `transforms` holds transform entities, `data_actions` holds the `data-actions` namespace, its root and collections of query actions without a model (see Action), and `data_apps` holds the `data-apps` namespace, the collections of data apps (see Data App). Subcollections must set `parent_id` to the entity_id of their parent collection. All entity types within a collection are stored flat in the same folder — there are no `cards/`, `dashboards/` subdirectories.
 
 ```
 export-root/
 ├── settings.yaml
-├── actions/                                # HTTP actions (see Action); import also reads actions older exports kept here
+├── actions/                                # Read on import only: older exports kept actions here
+├── http-actions/                           # HTTP actions (see Action)
 │   └── {slug}.yaml
 ├── data_apps/                              # Data apps (see Data App)
 │   └── {app_slug}/
@@ -2358,7 +2359,7 @@ An action writes to a database. A **query** action runs parameterized native SQL
 
 An action is exported with its collection, like a card, under that collection's namespace folder (`collections/main/…`, `collections/data_actions/…`, `collections/data_apps/…`); the data actions root is `collections/data_actions/{slug}.yaml`. Older exports kept them under a top-level `actions/` directory, which import still reads. Exactly one of the nested `implicit` and `query` arrays holds the action's definition, the one its `type` names; the other is empty.
 
-An **HTTP action** calls an external HTTP API on behalf of a data app's user. It belongs to no collection and is exported under the top-level `actions/` directory as `actions/{slug}.yaml`. There are two types, and the map named like the `type` holds the definition:
+An **HTTP action** calls an external HTTP API on behalf of a data app's user. It belongs to no collection and is exported under the top-level `http-actions/` directory as `http-actions/{slug}.yaml`. There are two types, and the map named like the `type` holds the definition:
 
 - `http_action` defines its own request: typed parameters, the secrets and env values it reads, the request it sends, and how it reads the response.
 - `http_action_provider` configures a **template** that Metabase ships (such as `slack/post_message`): the values of the template's config, the instance secret and env value each of the template's slots reads, how it narrows the template's parameters, and its timeout and identity overrides. The template is resolved when the action runs, so a fix to a template reaches the actions that use it. A template id that this Metabase doesn't know still imports, and the action is reported as broken.
@@ -2447,7 +2448,7 @@ A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards.
 | `sign_identity` | boolean | No | Overrides the template's identity setting |
 | `cache` | `false` or map | No | `false` keeps no result of the template's; `{ttl_seconds}` lowers the template's TTL (Metabase refuses a higher one) |
 
-**HTTP action** (`actions/request_discount.yaml`):
+**HTTP action** (`http-actions/request_discount.yaml`):
 
 ```yaml
 name: requestDiscount
@@ -2492,9 +2493,9 @@ serdes/meta:
 - model: Action
 ```
 
-**HTTP action that reads GraphQL** (`actions/list_projects.yaml`): a `graphql` body, the default failure condition listed out, and a cache of a minute. See also `actions/get_deal.yaml` for a cached `GET`.
+**HTTP action that reads GraphQL** (`http-actions/list_projects.yaml`): a `graphql` body, the default failure condition listed out, and a cache of a minute. See also `http-actions/get_deal.yaml` for a cached `GET`.
 
-**HTTP action that uses a template** (`actions/post_to_slack.yaml`). The template, which Metabase ships and which isn't part of the representation, fails on Slack's `200 {ok: false, error}` with `response: {error_message: error, failure_when: [{path: ok, equals: false}]}`:
+**HTTP action that uses a template** (`http-actions/post_to_slack.yaml`). The template, which Metabase ships and which isn't part of the representation, fails on Slack's `200 {ok: false, error}` with `response: {error_message: error, failure_when: [{path: ok, equals: false}]}`:
 
 ```yaml
 name: postToSlack
@@ -3343,7 +3344,7 @@ data_apps/
 └── {app_slug}/
     ├── data_app.yaml                   # Manifest (see below)
     └── dist/index.js                   # Built bundle, at the manifest's `path`
-actions/
+http-actions/
 └── {slug}.yaml                         # The HTTP actions the manifest's `allowed_actions` lists (see Action)
 collections/
 └── data_apps/

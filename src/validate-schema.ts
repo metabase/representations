@@ -25,6 +25,7 @@ const IMPORT_PATHS = [
   "data_apps/*/data_app.yaml",
   "databases/**/segments/**/*.yaml",
   "databases/**/measures/**/*.yaml",
+  "http-actions/**/*.yaml",
   "metabots/**/*.yaml",
   "python_libraries/**/*.yaml",
   "python-libraries/**/*.yaml",
