@@ -38,11 +38,9 @@ const validateCard = ajv.compile(loadSchema("card.yaml"));
 
 // The example entity in the spec's Custom Viz Plugin section.
 const PLUGIN = {
-  entity_id: "cUsToMvIzPlUgIn0ExAmP",
+  files: ["dist/assets/icon.svg", "dist/index.js", "metabase-plugin.json"],
   identifier: "thumbs",
-  "serdes/meta": [
-    { model: "CustomVizPlugin", id: "cUsToMvIzPlUgIn0ExAmP", label: "thumbs" },
-  ],
+  "serdes/meta": [{ model: "CustomVizPlugin", id: "thumbs", label: "thumbs" }],
 };
 
 describe("custom viz plugin schema", () => {
@@ -51,7 +49,7 @@ describe("custom viz plugin schema", () => {
     [
       "only the required fields",
       {
-        entity_id: "cUsToMvIzPlUgIn0ExAmP",
+        files: ["dist/index.js", "metabase-plugin.json"],
         identifier: "thumbs",
         "serdes/meta": [{ model: "CustomVizPlugin" }],
       },
@@ -64,6 +62,14 @@ describe("custom viz plugin schema", () => {
     [
       "an identifier with spaces",
       { ...PLUGIN, identifier: "Calendar Heatmap" },
+    ],
+    [
+      "an identifier with surrounding whitespace",
+      { ...PLUGIN, identifier: " thumbs " },
+    ],
+    [
+      "an entity_id from older exports",
+      { ...PLUGIN, entity_id: "cUsToMvIzPlUgIn0ExAmP" },
     ],
     [
       "an identifier a directory can't be named after",
@@ -81,10 +87,17 @@ describe("custom viz plugin schema", () => {
   };
 
   it.each([
-    ["no entity_id", without("entity_id")],
-    ["an entity_id that isn't a NanoID", { ...PLUGIN, entity_id: "thumbs" }],
     ["no identifier", without("identifier")],
     ["an empty identifier", { ...PLUGIN, identifier: "" }],
+    ["a blank identifier", { ...PLUGIN, identifier: "  " }],
+    ["no files", without("files")],
+    ["an empty files list", { ...PLUGIN, files: [] }],
+    ["files that aren't a list", { ...PLUGIN, files: "dist/index.js" }],
+    [
+      "a file listed twice",
+      { ...PLUGIN, files: ["dist/index.js", "dist/index.js"] },
+    ],
+    ["an empty file path", { ...PLUGIN, files: [""] }],
     ["an identifier with a colon", { ...PLUGIN, identifier: "acme:thumbs" }],
     ["no serdes/meta", without("serdes/meta")],
     [

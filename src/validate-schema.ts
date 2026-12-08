@@ -98,23 +98,65 @@ const WARNINGS: Record<string, Check> = {
   },
 };
 
+const MANIFEST = "metabase-plugin.json";
+
+// Mirrors `normalize-path` in Metabase's custom viz plugin manifest: drops
+// empty and `.` segments and resolves `..`.
+function normalizePath(path: string): string {
+  const segments: string[] = [];
+  for (const segment of path.split("/")) {
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+    if (
+      segment === ".." &&
+      segments.length > 0 &&
+      segments[segments.length - 1] !== ".."
+    ) {
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+  return segments.join("/");
+}
+const INDEX = "dist/index.js";
+
 const CHECKS: Record<string, Check> = {
   CustomVizPlugin(doc, fullPath) {
     const errors: ValidationError[] = [];
     const dir = dirname(fullPath);
-    if (!existsSync(resolve(dir, "dist", "index.js"))) {
-      errors.push({
-        path: "/",
-        message: "missing dist/index.js beside the entity",
+    // Metabase reads only the files `files` lists: one it doesn't list is
+    // left out of the bundle, and one it lists but can't find is read as
+    // missing. The schema reports a missing or malformed list.
+    const files: string[] = Array.isArray(doc.files)
+      ? doc.files.filter((f: unknown) => typeof f === "string")
+      : [];
+    const listed = (path: string) => files.includes(path);
+    if (Array.isArray(doc.files)) {
+      for (const required of [MANIFEST, INDEX]) {
+        if (!listed(required)) {
+          errors.push({ path: "/files", message: `must list ${required}` });
+        }
+      }
+      files.forEach((file, i) => {
+        if (!existsSync(resolve(dir, file))) {
+          errors.push({
+            path: `/files/${i}`,
+            message: `${JSON.stringify(file)} is missing beside the entity`,
+          });
+        }
       });
     }
 
-    const manifestPath = resolve(dir, "metabase-plugin.json");
+    const manifestPath = resolve(dir, MANIFEST);
     if (!existsSync(manifestPath)) {
-      errors.push({
-        path: "/",
-        message: "missing metabase-plugin.json beside the entity",
-      });
+      if (!listed(MANIFEST)) {
+        errors.push({
+          path: "/",
+          message: `missing ${MANIFEST} beside the entity`,
+        });
+      }
       return errors;
     }
     let name: unknown;
@@ -124,25 +166,39 @@ const CHECKS: Record<string, Check> = {
     } catch (e: any) {
       errors.push({
         path: "/",
-        message: `invalid metabase-plugin.json: ${e.message}`,
+        message: `invalid ${MANIFEST}: ${e.message}`,
       });
       return errors;
     }
     if (name === undefined) {
-      errors.push({ path: "/", message: "metabase-plugin.json has no name" });
+      errors.push({ path: "/", message: `${MANIFEST} has no name` });
     } else if (name !== doc.identifier) {
       errors.push({
         path: "/identifier",
         message: `must equal the manifest's name ${JSON.stringify(name)}`,
       });
     }
-    // The icon is the one asset an instance serves, and Metabase accepts it
-    // only as an SVG file: it refuses the upload and fails the import otherwise.
-    if (typeof icon === "string" && !icon.toLowerCase().endsWith(".svg")) {
-      errors.push({
-        path: "/",
-        message: `manifest icon ${JSON.stringify(icon)} must be an SVG file`,
-      });
+    if (typeof icon === "string") {
+      // The icon is the one asset an instance serves, and Metabase accepts it
+      // only as an SVG file: it refuses the upload and fails the import
+      // otherwise.
+      if (!icon.toLowerCase().endsWith(".svg")) {
+        errors.push({
+          path: "/",
+          message: `manifest icon ${JSON.stringify(icon)} must be an SVG file`,
+        });
+      }
+      const iconFile = `dist/assets/${normalizePath(icon)}`;
+      if (
+        Array.isArray(doc.files) &&
+        icon.toLowerCase().endsWith(".svg") &&
+        !listed(iconFile)
+      ) {
+        errors.push({
+          path: "/files",
+          message: `must list the manifest's icon ${iconFile}`,
+        });
+      }
     }
     return errors;
   },

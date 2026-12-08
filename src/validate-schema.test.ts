@@ -114,7 +114,7 @@ describe("validateSchema", () => {
       const renameIdentifier = (identifier: string) => {
         writeFileSync(
           join(workdir, ENTITY),
-          `entity_id: cUsToMvIzPlUgIn0ExAmP\nidentifier: ${identifier}\nserdes/meta:\n- model: CustomVizPlugin\n`,
+          `files:\n- dist/index.js\n- metabase-plugin.json\nidentifier: ${identifier}\nserdes/meta:\n- model: CustomVizPlugin\n`,
         );
         writeFileSync(
           join(workdir, MANIFEST),
@@ -128,13 +128,60 @@ describe("validateSchema", () => {
         expect(failed).toBe(0);
       });
 
-      it("fails when the entity has no entity_id, like any other entity", () => {
+      it("passes without an entity_id, which a plugin doesn't have", () => {
+        const entity = readFileSync(join(workdir, ENTITY), "utf8");
+        expect(entity).not.toContain("entity_id");
+
+        expect(messages()).toEqual([]);
+      });
+
+      it("fails when the entity doesn't list its files", () => {
         writeFileSync(
           join(workdir, ENTITY),
           "identifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n",
         );
 
-        expect(messages()).toEqual(["must have required property 'entity_id'"]);
+        expect(messages()).toEqual(["must have required property 'files'"]);
+      });
+
+      it.each([["dist/index.js"], ["metabase-plugin.json"]])(
+        "fails when files doesn't list %s",
+        (file) => {
+          writeFileSync(
+            join(workdir, ENTITY),
+            `files:\n${[
+              "dist/assets/icon.svg",
+              "dist/index.js",
+              "metabase-plugin.json",
+            ]
+              .filter((f) => f !== file)
+              .map((f) => `- ${f}\n`)
+              .join(
+                "",
+              )}identifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n`,
+          );
+
+          expect(messages()).toEqual([`must list ${file}`]);
+        },
+      );
+
+      it("fails when files doesn't list the manifest's icon", () => {
+        writeFileSync(
+          join(workdir, ENTITY),
+          "files:\n- dist/index.js\n- metabase-plugin.json\nidentifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n",
+        );
+
+        expect(messages()).toEqual([
+          "must list the manifest's icon dist/assets/icon.svg",
+        ]);
+      });
+
+      it("fails when a listed file is missing", () => {
+        rmSync(join(workdir, PLUGIN, "dist", "assets", "icon.svg"));
+
+        expect(messages()).toEqual([
+          '"dist/assets/icon.svg" is missing beside the entity',
+        ]);
       });
 
       it("passes without warnings when the directory is the slugified identifier", () => {
@@ -204,6 +251,14 @@ describe("validateSchema", () => {
       });
 
       it("accepts an SVG icon whatever the case of its extension", () => {
+        renameSync(
+          join(workdir, PLUGIN, "dist", "assets", "icon.svg"),
+          join(workdir, PLUGIN, "dist", "assets", "Icon.SVG"),
+        );
+        writeFileSync(
+          join(workdir, ENTITY),
+          "files:\n- dist/assets/Icon.SVG\n- dist/index.js\n- metabase-plugin.json\nidentifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n",
+        );
         writeFileSync(
           join(workdir, MANIFEST),
           '{ "name": "thumbs", "icon": "./Icon.SVG" }\n',
@@ -215,14 +270,16 @@ describe("validateSchema", () => {
       it("fails when the bundle is missing", () => {
         rmSync(join(workdir, PLUGIN, "dist", "index.js"));
 
-        expect(messages()).toEqual(["missing dist/index.js beside the entity"]);
+        expect(messages()).toEqual([
+          '"dist/index.js" is missing beside the entity',
+        ]);
       });
 
       it("fails when the manifest is missing", () => {
         rmSync(join(workdir, MANIFEST));
 
         expect(messages()).toEqual([
-          "missing metabase-plugin.json beside the entity",
+          '"metabase-plugin.json" is missing beside the entity',
         ]);
       });
 
@@ -242,7 +299,7 @@ describe("validateSchema", () => {
         writeFileSync(join(workdir, MANIFEST), '{ "name": "thumbs-down" }\n');
 
         expect(messages()).toEqual([
-          "must have required property 'entity_id'",
+          "must have required property 'files'",
           'must equal the manifest\'s name "thumbs-down"',
         ]);
       });

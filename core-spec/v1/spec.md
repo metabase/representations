@@ -37,7 +37,7 @@ Metabase uses two ways of identifying entities: `entity_id` (NanoID) and natural
 
 ### NanoID
 
-`entity_id` is a 21-character [NanoID](https://github.com/ai/nanoid) string (alphabet: `A-Za-z0-9_-`). It is the primary portable identifier used in cross-references. Every entity carries one. Once assigned, it does not change — the entity can be renamed or moved, but the `entity_id` remains stable. Entity IDs must be **unique per entity type** within an instance — no two entities of the same type may share the same `entity_id`.
+`entity_id` is a 21-character [NanoID](https://github.com/ai/nanoid) string (alphabet: `A-Za-z0-9_-`). It is the primary portable identifier used in cross-references. Every entity carries one except a [Custom Viz Plugin](#custom-viz-plugin), whose `identifier` is its identity. Once assigned, it does not change — the entity can be renamed or moved, but the `entity_id` remains stable. Entity IDs must be **unique per entity type** within an instance — no two entities of the same type may share the same `entity_id`.
 
 Generate a NanoID with the `nanoid` CLI:
 
@@ -3343,9 +3343,9 @@ custom_viz_plugins/
 
 The bundle is the output of `npm run build` in a `@metabase/custom-viz` project, laid out as the project is: the manifest at the root, the JavaScript at `dist/index.js`, and its SVG icon under `dist/assets/`. It is the same set of files the project's `pack` command archives for upload through Admin; the repository holds them unpacked so a change to the plugin is reviewable. Every file is text, so a plugin diffs and reviews like the rest of the repository.
 
-**Identity.** A plugin is identified by its `entity_id`, like every other entity. Its `identifier` is a unique natural key: it is what cards reference, and the entity's `identifier` and the `name` in `metabase-plugin.json` must agree, or the plugin loads in an error state naming the mismatch. The directory's name is not checked: Metabase exports a plugin to its identifier slugified (lower-cased, characters other than letters, digits, `_` and `.` replaced by `_`), adding a suffix such as `_2` when two plugins' slugs coincide, as it does for collections. A directory added by hand can have any name, but an export writes the plugin's YAML and bundle to the slugified identifier and leaves files Metabase doesn't own where they are, so if you keep source beside the bundle, name the directory with the slug. The validator warns about a directory that isn't the slugified identifier, with or without such a suffix, but doesn't fail it. An instance that already holds a plugin with the file's identifier under another `entity_id` refuses the import and asks for that plugin to be deleted first; cards keep working once the repository's plugin is pulled, since they reference the identifier. An identifier is any non-empty string without `:`, since `:` separates the parts of the `custom:<identifier>:<setting>` keys in visualization settings. Renaming a plugin means every card that uses it changes `display`.
+**Identity.** A plugin has no `entity_id`: its `identifier` is its identity, as it is wherever the plugin is registered, so two instances that each registered `thumbs` hold the same plugin. It is what cards reference, and the entity's `identifier` and the `name` in `metabase-plugin.json` must agree, or the plugin loads in an error state naming the mismatch. The directory's name is not checked: Metabase exports a plugin to its identifier slugified (lower-cased, characters other than letters, digits, `_` and `.` replaced by `_`), adding a suffix such as `_2` when two plugins' slugs coincide, as it does for collections. A directory added by hand can have any name, but an export writes the plugin's YAML and bundle to the slugified identifier and leaves files Metabase doesn't own where they are, so if you keep source beside the bundle, name the directory with the slug. The validator warns about a directory that isn't the slugified identifier, with or without such a suffix, but doesn't fail it. An import updates the instance's plugin with the file's identifier in place, and creates it when there is none. Identifiers are matched exactly, case and surrounding whitespace included, since that is how cards' `display` names them; but a plugin whose identifier differs only in case from another plugin's, on the instance or in the same import, is refused rather than created. An identifier is any string without `:` that isn't blank, since `:` separates the parts of the `custom:<identifier>:<setting>` keys in visualization settings. Renaming a plugin means every card that uses it changes `display`.
 
-Other YAML in the plugin's directory is the plugin's own and is ignored, as are dotfiles. Source files a developer keeps beside the bundle (`src/`, `package.json`) are ignored too. The files loaded are the manifest, `dist/index.js`, and the icon the manifest names under `dist/assets/`, which is exactly what `pack` archives. Other files under `dist/` are ignored.
+**Files.** The entity's `files` lists the bundle's files beside it, and an import reads only those: the manifest, `dist/index.js`, and the icon the manifest names under `dist/assets/`, which is exactly what `pack` archives. A file it doesn't list is not loaded, so a plugin without `files` loads with an empty bundle, in an error state. Of the listed files, Metabase keeps only those three and drops anything else. Other YAML in the plugin's directory is the plugin's own and is ignored, as are dotfiles and source files a developer keeps beside the bundle (`src/`, `package.json`). The validator fails the entity when `files` omits the manifest, `dist/index.js` or the icon, or lists a file that isn't there.
 
 **Icon.** The icon is the one asset an instance serves, and it must be an SVG file: `icon` in the manifest ends in `.svg` (any case). A bitmap icon (PNG, JPEG, GIF, WebP, ...) fails the plugin: `pack` refuses to archive it, an instance refuses the upload, and an import records the plugin as an error naming the icon. The validator fails the entity the same way.
 
@@ -3355,8 +3355,8 @@ Other YAML in the plugin's directory is the plugin's own and is ignored, as are 
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `entity_id` | string | Yes | NanoID, the plugin's identity |
-| `identifier` | string | Yes | The plugin's identifier, equal to the manifest's `name` |
+| `identifier` | string | Yes | The plugin's identifier and identity, equal to the manifest's `name` |
+| `files` | array | Yes | The bundle's files, as paths relative to the plugin's directory (see Files) |
 | `created_at` | string | No | ISO 8601 timestamp |
 | `serdes/meta` | array | Yes | Identity path with `model: CustomVizPlugin` |
 
@@ -3378,7 +3378,10 @@ Whether a plugin is enabled is each instance's own setting and is not in the fil
 **`custom_viz_plugins/thumbs/custom_viz_plugin.yaml`:**
 
 ```yaml
-entity_id: cUsToMvIzPlUgIn0ExAmP
+files:
+- dist/assets/icon.svg
+- dist/index.js
+- metabase-plugin.json
 identifier: thumbs
 serdes/meta:
 - model: CustomVizPlugin
@@ -3436,7 +3439,7 @@ serdes/meta:
 ## Version History
 
 - **1.7.0**: Custom Viz Plugin
-  - New `CustomVizPlugin` entity at `custom_viz_plugins/{directory}/custom_viz_plugin.yaml`, with its bundle unpacked beside it
+  - New `CustomVizPlugin` entity at `custom_viz_plugins/{directory}/custom_viz_plugin.yaml`, keyed by `identifier` rather than `entity_id`, with its bundle unpacked beside it and listed under `files`
   - The validator reports warnings, which don't fail a file; it warns about a plugin directory that isn't its slugified identifier
   - Card `display` accepts `custom:<identifier>`; custom visualization settings documented
 - **1.0.0**: Initial release

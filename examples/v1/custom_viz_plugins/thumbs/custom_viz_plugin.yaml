@@ -1,4 +1,7 @@
-entity_id: cUsToMvIzPlUgIn0ExAmP
+files:
+- dist/assets/icon.svg
+- dist/index.js
+- metabase-plugin.json
 identifier: thumbs
 serdes/meta:
 - model: CustomVizPlugin

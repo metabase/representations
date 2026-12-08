@@ -3,25 +3,36 @@ title: Custom Viz Plugin
 description: >
   The `custom_viz_plugin.yaml` at the root of a custom viz plugin's directory,
   `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`: the plugin's own
-  serialized entity, identified by its `entity_id` like every other. Its
-  `identifier` must be the manifest's `name`, which this file can't check.
-  Metabase imports a plugin from any directory, but exports it to its
-  identifier slugified, so the validator warns about any other name.
+  serialized entity. Unlike other entities it has no `entity_id`: its
+  `identifier` is its identity, and must be the manifest's `name`, which
+  this file can't check. Metabase imports a plugin from any directory, but
+  exports it to its identifier slugified, so the validator warns about any
+  other name.
 type: object
 required:
-  - entity_id
   - identifier
+  - files
   - serdes/meta
 properties:
-  entity_id:
-    $ref: "common/id.yaml#/$defs/entity_id"
   identifier:
     type: string
     description: >
-      The plugin's identifier, any non-empty string without `:`. It names
-      the `custom:<identifier>` display type, and
-      `:` separates the parts of `custom:<identifier>:<setting>` keys.
-    pattern: '^[^:]+$'
+      The plugin's identifier, any string without `:` that isn't blank. It
+      names the `custom:<identifier>` display type, and `:` separates the
+      parts of `custom:<identifier>:<setting>` keys. It is matched exactly,
+      case and surrounding whitespace included.
+    pattern: '^(?=[^:]*\S)[^:]+$'
+  files:
+    type: array
+    description: >
+      The bundle's files beside this YAML, as paths relative to its
+      directory. Metabase reads only these on import: the manifest,
+      `dist/index.js`, and the icon the manifest names under `dist/assets/`.
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      minLength: 1
   created_at:
     type: string
     format: date-time
@@ -38,7 +49,7 @@ properties:
       properties:
         id:
           type: string
-          description: Entity identifier (matches entity_id)
+          description: The plugin's identifier
         label:
           type: string
           description: The plugin's identifier, slugified
