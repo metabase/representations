@@ -28,10 +28,10 @@ export function warnCustomVizPlugin(
   const directory = basename(dirname(fullPath));
   const slug = slugify(doc.identifier);
   // An export adds `_2`, `_3`, ... when two plugins' slugs coincide.
-  const suffix = directory.startsWith(slug)
-    ? directory.slice(slug.length)
-    : null;
-  if (suffix === "" || (suffix !== null && /^_\d+$/.test(suffix))) {
+  if (
+    directory.startsWith(slug) &&
+    /^(_\d+)?$/.test(directory.slice(slug.length))
+  ) {
     return [];
   }
   return [
@@ -100,62 +100,68 @@ export function checkCustomVizPlugin(
   doc: any,
   fullPath: string,
 ): ValidationError[] {
-  const errors: ValidationError[] = [];
   const dir = dirname(fullPath);
   // Metabase reads only the files `files` lists: one it doesn't list is
   // left out of the bundle, and one it lists but can't find is read as
   // missing. The schema reports a missing or malformed list.
-  const files: string[] = Array.isArray(doc.files)
+  const files: string[] | null = Array.isArray(doc.files)
     ? doc.files.filter((f: unknown) => typeof f === "string")
-    : [];
-  const listed = (path: string) => files.includes(path);
-  if (Array.isArray(doc.files)) {
-    for (const required of [MANIFEST, INDEX]) {
-      if (!listed(required)) {
-        errors.push({
-          path: "/files",
-          message: `must list ${JSON.stringify(required)}`,
-        });
-      }
-    }
-    files.forEach((file, i) => {
-      // Checked first, so the validator never looks outside the plugin's
-      // directory.
-      if (!isResourcePath(file)) {
-        errors.push({
-          path: `/files/${i}`,
-          message: `${JSON.stringify(file)} is not a path inside the plugin's directory: Metabase refuses to import it`,
-        });
-      } else if (!existsSync(resolve(dir, file))) {
-        errors.push({
-          path: `/files/${i}`,
-          message: `${JSON.stringify(file)} is missing beside the entity`,
-        });
-      }
-    });
-  }
+    : null;
+  return [
+    ...(files ? checkFiles(files, dir) : []),
+    ...checkManifest(doc, dir, files),
+  ];
+}
 
-  const manifestPath = resolve(dir, MANIFEST);
-  if (!existsSync(manifestPath)) {
-    if (!listed(MANIFEST)) {
+function checkFiles(files: string[], dir: string): ValidationError[] {
+  const errors: ValidationError[] = [];
+  for (const required of [MANIFEST, INDEX]) {
+    if (!files.includes(required)) {
       errors.push({
-        path: "/",
-        message: `missing ${MANIFEST} beside the entity`,
+        path: "/files",
+        message: `must list ${JSON.stringify(required)}`,
       });
     }
-    return errors;
+  }
+  files.forEach((file, i) => {
+    // Checked first, so the validator never looks outside the plugin's
+    // directory.
+    if (!isResourcePath(file)) {
+      errors.push({
+        path: `/files/${i}`,
+        message: `${JSON.stringify(file)} is not a path inside the plugin's directory: Metabase refuses to import it`,
+      });
+    } else if (!existsSync(resolve(dir, file))) {
+      errors.push({
+        path: `/files/${i}`,
+        message: `${JSON.stringify(file)} is missing beside the entity`,
+      });
+    }
+  });
+  return errors;
+}
+
+// `files` is null when the entity has no list of files.
+function checkManifest(
+  doc: any,
+  dir: string,
+  files: string[] | null,
+): ValidationError[] {
+  const manifestPath = resolve(dir, MANIFEST);
+  if (!existsSync(manifestPath)) {
+    // A listed manifest is already reported missing by `checkFiles`.
+    return files?.includes(MANIFEST)
+      ? []
+      : [{ path: "/", message: `missing ${MANIFEST} beside the entity` }];
   }
   let name: unknown;
   let icon: unknown;
   try {
     ({ name, icon } = JSON.parse(readFileSync(manifestPath, "utf8")));
   } catch (e: any) {
-    errors.push({
-      path: "/",
-      message: `invalid ${MANIFEST}: ${e.message}`,
-    });
-    return errors;
+    return [{ path: "/", message: `invalid ${MANIFEST}: ${e.message}` }];
   }
+  const errors: ValidationError[] = [];
   if (name === undefined) {
     errors.push({ path: "/", message: `${MANIFEST} has no name` });
   } else if (name !== doc.identifier) {
@@ -164,31 +170,27 @@ export function checkCustomVizPlugin(
       message: `must equal the manifest's name ${JSON.stringify(name)}`,
     });
   }
-  if (typeof icon === "string") {
-    const isSvg = icon.toLowerCase().endsWith(".svg");
-    // The icon is the one asset an instance serves, and Metabase accepts it
-    // only as an SVG file: it refuses the upload and fails the import
-    // otherwise.
-    if (!isSvg) {
-      errors.push({
-        path: "/",
-        message: `manifest icon ${JSON.stringify(icon)} must be an SVG file`,
-      });
-    }
-    // Metabase exports only an icon it serves: an SVG file whose path
-    // stays under `dist/assets/`.
-    const iconFile = `dist/assets/${normalizePath(icon)}`;
-    if (
-      Array.isArray(doc.files) &&
-      isSvg &&
-      isSafeRelativePath(icon) &&
-      !listed(iconFile)
-    ) {
-      errors.push({
-        path: "/files",
-        message: `must list the manifest's icon ${JSON.stringify(iconFile)}`,
-      });
-    }
+  if (typeof icon !== "string") {
+    return errors;
+  }
+  // The icon is the one asset an instance serves, and Metabase accepts it
+  // only as an SVG file: it refuses the upload and fails the import
+  // otherwise.
+  if (!icon.toLowerCase().endsWith(".svg")) {
+    errors.push({
+      path: "/",
+      message: `manifest icon ${JSON.stringify(icon)} must be an SVG file`,
+    });
+    return errors;
+  }
+  // Metabase exports only an icon it serves: an SVG file whose path
+  // stays under `dist/assets/`.
+  const iconFile = `dist/assets/${normalizePath(icon)}`;
+  if (files && isSafeRelativePath(icon) && !files.includes(iconFile)) {
+    errors.push({
+      path: "/files",
+      message: `must list the manifest's icon ${JSON.stringify(iconFile)}`,
+    });
   }
   return errors;
 }
