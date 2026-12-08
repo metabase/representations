@@ -2365,6 +2365,8 @@ An **HTTP action** calls an external HTTP API on behalf of a data app's user. Li
 - `http_action` defines its own request: typed parameters, the secrets and env values it reads, the request it sends, and how it reads the response.
 - `http_action_provider` configures a **template** that Metabase ships (such as `slack/post_message`): the values of the template's config, the instance secret and env value each of the template's slots reads, how it narrows the template's parameters, and its timeout and identity overrides. The template is resolved when the action runs, so a fix to a template reaches the actions that use it. A template id that this Metabase doesn't know still imports, and the action is reported as broken.
 
+Its `name` starts with a letter and holds only letters, digits and underscores, since a data app's generated types use it as a key; its file is that name in lower case (`requestDiscount` is `requestdiscount.yaml`). The file holds `name`, `description`, `entity_id`, `collection_id` in a folder, `type`, the definition map and `serdes/meta`, and none of `query`, `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`, which Metabase refuses.
+
 A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. The legacy type `http` is not accepted.
 
 Secrets and env values are instance configuration. An HTTP action names them and never holds their values, so a file carries no credential.
@@ -2383,7 +2385,7 @@ Secrets and env values are instance configuration. An HTTP action names them and
 | `implicit` | array | No | `[{kind, table_id}]` when `type` is `implicit`, otherwise `[]`. `kind`: `row/create`, `row/update`, `row/delete`, `bulk/create`, `bulk/update`, `bulk/delete`. `table_id` is a Table FK `[database, schema, table]`, required without a `model_id`, omitted or `null` with one; the table must have exactly one primary key, and be published to the Library for an action in a data app's collection; a table missing on import is created as a stub |
 | `http_action` | map | When `type` is `http_action` | The definition of an HTTP action (see [HTTP actions](#http-actions)) |
 | `http_action_provider` | map | When `type` is `http_action_provider` | The definition of an HTTP action that uses a template (see [HTTP actions](#http-actions)) |
-| `parameters` | array | No | The action's inputs (an HTTP action has none here: omit it or leave it `[]`, since its typed parameters are in its `http_action` map or its template): `id`, `type`, and for a query action a `target` on one of its template tags (see [Parameter Targets](#parameter-targets)), plus optional `name`, `slug`, `required`. An implicit action's parameters are computed from its table's fields (without sensitive and retired ones) or its model's, so they are stored empty `[]` |
+| `parameters` | array | No | The action's inputs (an HTTP action has none: Metabase computes them from its definition): `id`, `type`, and for a query action a `target` on one of its template tags (see [Parameter Targets](#parameter-targets)), plus optional `name`, `slug`, `required`. An implicit action's parameters are computed from its table's fields (without sensitive and retired ones) or its model's, so they are stored empty `[]` |
 | `parameter_mappings` | array | No | Unused, usually empty `[]` |
 | `visualization_settings` | map | No | The action's form (see below) |
 | `creator_id` | string | No | User FK (email). An HTTP action's file omits it: git records who wrote it |
@@ -2400,7 +2402,7 @@ Secrets and env values are instance configuration. An HTTP action names them and
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `parameters` | array | No | Typed inputs, checked on the server before the call. Each has a `slug` (a letter, then letters, digits and underscores) and a `type`: `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `enum` or `list`. Optional fields: `name`, `description`, `required`, `default`, and `hidden` (with a `default`, a fixed value the caller can't set). `min` and `max` apply to `integer` and `number`, `max_length` to `string` (a string without one is capped at 65536 characters), and `values` (at least one) is required for `enum`. `date` and `datetime` values are ISO 8601 strings. A `list` takes `items` (required), a map with the item `type` (`string`, `integer`, `number`, `date`, `datetime` or `enum`, never `boolean` or `list`) and that type's limits (`max_length`, `min`, `max` or `values`); `min_items` and `max_items` (integers from 0 to 1000) bound its length, and without `max_items` a list holds at most 100 items. Its `default` is an array. A list in a whole JSON value is an array; in a whole query or form value it repeats the key, once per item; inside other text its items are joined with commas. Metabase checks what the schema can't: `min_items` at most `max_items`, and each `default` item against the item type and its limits |
+| `parameters` | array | No | Typed inputs, checked on the server before the call. Each has a `slug` (a letter, then letters, digits and underscores) and a `type`: `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `enum` or `list`. Optional fields: `name`, `description`, `required`, `default`, and `hidden` (not shown to the caller and fixed to its `default`, which it needs). `min` and `max` apply to `integer` and `number`, `max_length` to `string` (a string without one is capped at 65536 characters), and `values` (at least one) is required for `enum`. `date` and `datetime` values are ISO 8601 strings. A `list` takes `items` (required), a map with the item `type` (`string`, `integer`, `number`, `date`, `datetime` or `enum`, never `boolean` or `list`) and that type's limits (`max_length`, `min`, `max` or `values`); `min_items` and `max_items` (integers from 0 to 1000) bound its length, and without `max_items` a list holds at most 100 items. Its `default` is an array of strings and numbers. A list in a whole JSON value is an array; in a whole query or form value it repeats the key, once per item; inside other text its items are joined with commas. Metabase checks what the schema can't: `min_items` at most `max_items`, and each `default` item against the item type and its limits |
 | `secrets` | array | No | Names of the instance secrets the request reads as `{{secrets.<name>}}`. Every placeholder must be listed |
 | `env` | array | No | Names of the instance env values the request reads as `{{env.<name>}}`. Every placeholder must be listed |
 | `request` | map | Yes | The request to send |
@@ -2412,7 +2414,7 @@ Secrets and env values are instance configuration. An HTTP action names them and
 |-------|------|----------|-------------|
 | `method` | string | Yes | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. A `GET` has no body |
 | `url` | string | Yes | A template. Its scheme and host must be literal or come from `{{env.*}}` |
-| `headers` | map | No | Header name to template |
+| `headers` | map | No | Header name, an HTTP token (RFC 9110: no spaces, colons or line breaks), to a template that holds no line break |
 | `query` | map | No | Query parameter name to template, appended to any query in `url`. A list value repeats the key, and an optional value that is missing drops it |
 | `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
 | `timeout_ms` | integer | No | 1 to 30000, default 10000 |
@@ -2434,7 +2436,7 @@ Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\
 
 The schema can't check three rules of `cache`, which Metabase refuses when the action is saved: a `{{request.id}}` anywhere in the request (every run's key differs, so nothing could be reused), a cache on a write (a GraphQL `mutation` or `subscription`; the schema refuses `PUT`, `PATCH` and `DELETE`, since a reuse would skip a write), and, on a template action, a `ttl_seconds` higher than the template's (an equal one is allowed). An action made from a template can't set `failure_when`, or anything else in `response`.
 
-A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards.
+A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards. A name of digits only needs brackets: `errors[0]`, not `errors.0`.
 
 **`http_action_provider`** map:
 

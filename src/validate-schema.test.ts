@@ -385,6 +385,20 @@ describe("validateSchema", () => {
           "a query action without its query",
           { ...example("apply_discount.yaml"), query: [] },
         ],
+        [
+          "a query action with an HTTP action's definition",
+          {
+            ...example("apply_discount.yaml"),
+            http_action: { request: { method: "GET", url: "http://x" } },
+          },
+        ],
+        [
+          "an implicit action with a template action's definition",
+          {
+            ...example("create_order.yaml"),
+            http_action_provider: { template: "slack/post_message" },
+          },
+        ],
       ])("rejects an action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(1);
       });
@@ -478,7 +492,29 @@ describe("validateSchema", () => {
       it.each([
         ["a null collection", withKeys({ collection_id: null })],
         ["a creator", withKeys({ creator_id: "admin@example.com" })],
-        ["empty top-level parameters", withKeys({ parameters: [] })],
+        [
+          "the keys it has no use for, null",
+          withKeys({
+            model_id: null,
+            public_uuid: null,
+            parameter_mappings: null,
+            visualization_settings: null,
+          }),
+        ],
+        [
+          "a hidden parameter with a default",
+          withParameters([
+            { slug: "a", type: "string", hidden: true, default: "x" },
+          ]),
+        ],
+        [
+          "each kind of response path",
+          withResponse({
+            error_message: "errors[0]['detail.text']",
+            failure_when: [{ path: "[0].ok" }],
+            result: { a: { type: "json", path: "data['x.y'][2].z_1" } },
+          }),
+        ],
         ["a cache", withResponse({ cache: { ttl_seconds: 3600 } })],
         ["the lowest cache", withResponse({ cache: { ttl_seconds: 1 } })],
         [
@@ -564,6 +600,71 @@ describe("validateSchema", () => {
         [
           "top-level parameters",
           withKeys({ parameters: [{ id: "deal_id", type: "number/=" }] }),
+        ],
+        ["empty top-level parameters", withKeys({ parameters: [] })],
+        ["empty parameter_mappings", withKeys({ parameter_mappings: [] })],
+        ["visualization_settings", withKeys({ visualization_settings: {} })],
+        ["a query", withKeys({ query: [] })],
+        ["an implicit definition", withKeys({ implicit: [] })],
+        ["a model", withKeys({ model_id: "4eroqa4ZYl4WkNjP8XTvu" })],
+        [
+          "a public link",
+          withKeys({ public_uuid: "1d4e9fdf-49ae-4fbe-ae27-05e7c6a5cfe8" }),
+        ],
+        [
+          "the other type's definition",
+          withKeys({
+            http_action_provider: { template: "slack/post_message" },
+          }),
+        ],
+        ["a name with a space", withKeys({ name: "Request discount" })],
+        ["a name that starts with a digit", withKeys({ name: "2fast" })],
+        [
+          "a hidden parameter without a default",
+          withParameters([{ slug: "a", type: "string", hidden: true }]),
+        ],
+        [
+          "a header name that isn't an HTTP token",
+          withRequest({
+            method: "GET",
+            url: "http://x",
+            headers: { "X A": "a" },
+          }),
+        ],
+        [
+          "a header value with a line break",
+          withRequest({
+            method: "GET",
+            url: "http://x",
+            headers: { "X-A": "a\r\nX-B: b" },
+          }),
+        ],
+        [
+          "a list default with a boolean item",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              default: [true],
+            },
+          ]),
+        ],
+        [
+          "a template list default with an object item",
+          withTemplate({ parameters: { ids: { default: [{}] } } }),
+        ],
+        [
+          "a response path with a dotted index",
+          withResponse({ error_message: "errors.0.message" }),
+        ],
+        [
+          "a response path with a wildcard",
+          withResponse({ result: { a: { type: "json", path: "a[*]" } } }),
+        ],
+        [
+          "a response path that starts with a dot",
+          withResponse({ failure_when: [{ path: ".ok" }] }),
         ],
         [
           "a template action without its http_action_provider key",

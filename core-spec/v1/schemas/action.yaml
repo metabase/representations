@@ -1,15 +1,18 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 title: Action
 description: >
-  An action that writes to a database. A query action runs parameterized SQL and
-  lives in a collection like a card. An implicit action creates, updates, or
-  deletes one row of a table: the table its `implicit` entry names, or, for an
-  action of a model, the model card's table. Attaching any action to a model is
-  deprecated. Exactly one of `implicit` and `query` holds the action's
-  definition, the one its `type` names. An HTTP action calls an external HTTP
-  API and belongs to no collection: an `http_action` defines its own request in
-  `http_action`, and an `http_action_provider` configures a template that
-  Metabase ships in `http_action_provider`.
+  An action that writes to a database or calls an external HTTP API. A query
+  action runs parameterized SQL and lives in a collection like a card. An
+  implicit action creates, updates, or deletes one row of a table: the table its
+  `implicit` entry names, or, for an action of a model, the model card's table.
+  Attaching any action to a model is deprecated. Exactly one of `implicit` and
+  `query` holds the definition of either, the one its `type` names. An HTTP
+  action lives in the data-actions namespace, and the map named like its `type`
+  holds its definition: an `http_action` defines its own request, and an
+  `http_action_provider` configures a template that Metabase ships. Its `name`
+  is an identifier, and its file has no `query`, `implicit`, `parameters`,
+  `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`:
+  Metabase computes its parameters from its definition.
 type: object
 required:
   - name
@@ -230,19 +233,30 @@ allOf:
             implicit: { type: array, items: { type: object, required: [table_id], properties: { table_id: { type: array } } } }
   - if: { properties: { type: { const: query } }, required: [type] }
     then: { required: [query], properties: { query: { type: array, minItems: 1 } } }
+  - if: { properties: { type: { enum: [implicit, query] } }, required: [type] }
+    then: { properties: { http_action: false, http_action_provider: false } }
   - if: { properties: { type: { enum: [http_action, http_action_provider] } }, required: [type] }
     then:
       properties:
-        parameters: { type: array, maxItems: 0 }
+        name: { $ref: "#/$defs/name" }
+        implicit: false
+        query: false
+        parameters: false
+        parameter_mappings: { type: "null" }
+        visualization_settings: { type: "null" }
+        model_id: { type: "null" }
+        public_uuid: { type: "null" }
   - if: { properties: { type: { const: http_action } }, required: [type] }
-    then: { required: [http_action] }
+    then: { required: [http_action], properties: { http_action_provider: false } }
   - if: { properties: { type: { const: http_action_provider } }, required: [type] }
-    then: { required: [http_action_provider] }
+    then: { required: [http_action_provider], properties: { http_action: false } }
 additionalProperties: true
 $defs:
   name:
     type: string
-    description: A name a template refers to a secret or an env value by, or a parameter's slug
+    description: >
+      An HTTP action's name, which a data app's generated types use as a key, a
+      parameter's slug, or the name of a secret or an env value
     maxLength: 254
     pattern: ^[A-Za-z][A-Za-z0-9_]*$
   key:
@@ -253,8 +267,8 @@ $defs:
     type: string
     description: >
       A path into a response body: `a.b`, `a[0]` or `a['x.y']`, with no filters
-      or wildcards
-    minLength: 1
+      or wildcards. A name that is all digits needs brackets: `a[0]`, not `a.0`.
+    pattern: ^(?:\['(?:[^'\\]|\\.)*'\]|\[\d+\]|(?!\d+(?:[.\[\]']|$))[^.\[\]']+)(?:\['(?:[^'\\]|\\.)*'\]|\[\d+\]|\.(?!\d+(?:[.\[\]']|$))[^.\[\]']+)*$
   timeout_ms:
     type: integer
     description: Request timeout in milliseconds (default 10000)
@@ -264,85 +278,73 @@ $defs:
     type: object
     description: A map of name to template string
     additionalProperties: { type: string }
-  parameter_base:
-    type: object
-    required: [slug, type]
-    properties:
-      slug: { $ref: "#/$defs/name" }
-      name: { type: string }
-      description: { type: [string, "null"] }
-      required: { type: boolean }
-      hidden:
-        type: boolean
-        description: Not shown to the caller; with a `default`, a fixed value the caller can't set
   parameter:
     description: A typed parameter of an HTTP action, checked on the server before the call
     type: object
     required: [slug, type]
     properties:
+      slug: { $ref: "#/$defs/name" }
       type:
         enum: [string, integer, number, boolean, date, datetime, enum, list]
+      name: { type: string }
+      description: { type: [string, "null"] }
+      required: { type: boolean }
+      hidden:
+        type: boolean
+        description: Not shown to the caller, and fixed to its `default`, which it needs
+    if: { properties: { hidden: { const: true } }, required: [hidden] }
+    then: { required: [default] }
     allOf:
-      - if: { properties: { type: { const: string } }, required: [type] }
+      - if: { properties: { type: { const: string } } }
         then:
-          $ref: "#/$defs/parameter_base"
-          unevaluatedProperties: false
           properties:
-            type: { const: string }
             default: { type: string }
             max_length: { type: integer, minimum: 1 }
-      - if: { properties: { type: { const: integer } }, required: [type] }
+      - if: { properties: { type: { const: integer } } }
         then:
-          $ref: "#/$defs/parameter_base"
-          unevaluatedProperties: false
           properties:
-            type: { const: integer }
             default: { type: integer }
             min: { type: integer }
             max: { type: integer }
-      - if: { properties: { type: { const: number } }, required: [type] }
+      - if: { properties: { type: { const: number } } }
         then:
-          $ref: "#/$defs/parameter_base"
-          unevaluatedProperties: false
           properties:
-            type: { const: number }
             default: { type: number }
             min: { type: number }
             max: { type: number }
-      - if: { properties: { type: { const: boolean } }, required: [type] }
+      - if: { properties: { type: { const: boolean } } }
         then:
-          $ref: "#/$defs/parameter_base"
-          unevaluatedProperties: false
           properties:
-            type: { const: boolean }
             default: { type: boolean }
-      - if: { properties: { type: { enum: [date, datetime] } }, required: [type] }
+      - if: { properties: { type: { enum: [date, datetime] } } }
         then:
-          $ref: "#/$defs/parameter_base"
-          unevaluatedProperties: false
           properties:
-            type: { enum: [date, datetime] }
             default: { type: string }
-      - if: { properties: { type: { const: enum } }, required: [type] }
+      - if: { properties: { type: { const: enum } } }
         then:
-          $ref: "#/$defs/parameter_base"
           required: [values]
-          unevaluatedProperties: false
           properties:
-            type: { const: enum }
-            values: { type: array, minItems: 1, items: { type: string } }
+            values: { $ref: "#/$defs/values" }
             default: { type: string }
-      - if: { properties: { type: { const: list } }, required: [type] }
+      - if: { properties: { type: { const: list } } }
         then:
-          $ref: "#/$defs/parameter_base"
           required: [items]
-          unevaluatedProperties: false
           properties:
-            type: { const: list }
             items: { $ref: "#/$defs/list_items" }
             min_items: { $ref: "#/$defs/item_count" }
             max_items: { $ref: "#/$defs/item_count" }
-            default: { type: array }
+            default: { $ref: "#/$defs/list_default" }
+    unevaluatedProperties: false
+  values:
+    type: array
+    minItems: 1
+    items: { type: string }
+  list_default:
+    description: >
+      The default of a list parameter: strings and numbers, which Metabase checks
+      against the item type
+    type: array
+    items: { type: [string, number] }
   item_count:
     type: integer
     minimum: 0
@@ -353,36 +355,28 @@ $defs:
       a boolean or a list, and has no slug, default or other parameter keys.
     type: object
     required: [type]
+    properties:
+      type: { enum: [string, integer, number, date, datetime, enum] }
     allOf:
       - if: { properties: { type: { const: string } } }
         then:
           properties:
-            type: { const: string }
             max_length: { type: integer, minimum: 1 }
       - if: { properties: { type: { const: integer } } }
         then:
           properties:
-            type: { const: integer }
             min: { type: integer }
             max: { type: integer }
       - if: { properties: { type: { const: number } } }
         then:
           properties:
-            type: { const: number }
             min: { type: number }
             max: { type: number }
-      - if: { properties: { type: { enum: [date, datetime] } } }
-        then:
-          properties:
-            type: { enum: [date, datetime] }
       - if: { properties: { type: { const: enum } } }
         then:
           required: [values]
           properties:
-            type: { const: enum }
-            values: { type: array, minItems: 1, items: { type: string } }
-    properties:
-      type: { enum: [string, integer, number, date, datetime, enum] }
+            values: { $ref: "#/$defs/values" }
     unevaluatedProperties: false
   body:
     description: >
@@ -439,7 +433,11 @@ $defs:
     properties:
       method: { enum: [GET, POST, PUT, PATCH, DELETE] }
       url: { type: string, minLength: 1, pattern: \S }
-      headers: { $ref: "#/$defs/string_map" }
+      headers:
+        type: object
+        description: Header name, an HTTP token, to template, which can't hold a line break
+        propertyNames: { pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }
+        additionalProperties: { type: string, pattern: '^[^\r\n]*$' }
       query: { $ref: "#/$defs/string_map" }
       body: { $ref: "#/$defs/body" }
       timeout_ms: { $ref: "#/$defs/timeout_ms" }
@@ -472,7 +470,7 @@ $defs:
         properties:
           type: { const: enum }
           path: { $ref: "#/$defs/response_path" }
-          values: { type: array, minItems: 1, items: { type: string } }
+          values: { $ref: "#/$defs/values" }
   cache:
     description: How long the `result` of a success may be reused, in seconds
     type: object
@@ -568,7 +566,9 @@ $defs:
       description: { type: [string, "null"] }
       required: { type: boolean }
       hidden: { type: boolean }
-      default: { type: [string, number, boolean, array] }
+      default:
+        type: [string, number, boolean, array]
+        items: { type: [string, number] }
       min_items: { $ref: "#/$defs/item_count" }
       max_items: { $ref: "#/$defs/item_count" }
       items:
@@ -579,18 +579,18 @@ $defs:
           max_length: { type: integer, minimum: 1 }
           min: { type: number }
           max: { type: number }
-          values: { type: array, minItems: 1, items: { type: string } }
+          values: { $ref: "#/$defs/values" }
       min: { type: number }
       max: { type: number }
       max_length: { type: integer, minimum: 1 }
-      values: { type: array, minItems: 1, items: { type: string } }
+      values: { $ref: "#/$defs/values" }
   http_action_provider:
     description: >
       The definition of an action of type `http_action_provider`: the template
       it uses, as `provider/template`, the values of the template's config, the
       secret and env value each of the template's slots reads when it isn't the
       one the slot names, how it narrows the template's parameters, and its
-      timeout and identity overrides.
+      timeout, identity and cache overrides.
     type: object
     required: [template]
     additionalProperties: false
