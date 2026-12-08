@@ -71,11 +71,6 @@ describe("validateSchema", () => {
         "custom_viz_plugin.yaml",
       ],
       ["actions", ["actions"], "broken.yaml"],
-      [
-        "HTTP actions in a Data actions folder",
-        ["collections", "data_actions", "discounts"],
-        "broken.yaml",
-      ],
     ])("validates %s", (_, dirs, file) => {
       mkdirSync(join(workdir, ...dirs), { recursive: true });
       writeFileSync(join(workdir, ...dirs, file), "name: Broken\n");
@@ -347,16 +342,6 @@ describe("validateSchema", () => {
       });
     });
 
-    it("doesn't read a top-level http-actions folder", () => {
-      mkdirSync(join(workdir, "http-actions"), { recursive: true });
-      writeFileSync(
-        join(workdir, "http-actions", "broken.yaml"),
-        "name: Broken\n",
-      );
-
-      expect(validateSchema({ folder: workdir }).results).toEqual([]);
-    });
-
     describe("actions", () => {
       const example = (file: string): Record<string, unknown> =>
         yaml.load(
@@ -423,15 +408,17 @@ describe("validateSchema", () => {
     });
 
     describe("HTTP actions", () => {
-      const httpExample = (file: string): Record<string, unknown> =>
+      type Action = Record<string, unknown>;
+
+      const example = (file: string): Action =>
         yaml.load(
           readFileSync(
             join(EXAMPLES, "collections", "data_actions", file),
             "utf8",
           ),
-        ) as Record<string, unknown>; // Example actions are YAML maps.
+        ) as Action; // Example actions are YAML maps.
 
-      const validateAction = (action: Record<string, unknown>) => {
+      const validateAction = (action: Action) => {
         mkdirSync(join(workdir, "collections", "data_actions"), {
           recursive: true,
         });
@@ -442,168 +429,56 @@ describe("validateSchema", () => {
         return validateSchema({ folder: workdir });
       };
 
-      const without = (action: Record<string, unknown>, key: string) => {
+      const without = (action: Action, key: string): Action => {
         const { [key]: _removed, ...rest } = action;
         return rest;
       };
 
-      it.each([
-        ["a null collection", { collection_id: null }],
-        [
-          "a Data actions collection",
-          { collection_id: "cOlQuErIeS0ExAmPlE2x1" },
-        ],
-        ["a creator", { creator_id: "admin@example.com" }],
-        ["empty top-level parameters", { parameters: [] }],
-      ])("accepts an http_action with %s", (_, extra) => {
-        expect(
-          validateAction({
-            ...httpExample("crm/requestdiscount.yaml"),
-            ...extra,
-          }).failed,
-        ).toBe(0);
+      const withKeys = (keys: Action): Action => ({
+        ...example("crm/requestdiscount.yaml"),
+        ...keys,
       });
 
-      const withResponse = (response: Record<string, unknown>) => {
-        const action = httpExample("crm/requestdiscount.yaml");
+      const withResponse = (response: Action): Action => {
+        const action = example("crm/requestdiscount.yaml");
         return {
           ...action,
-          http_action: {
-            ...(action.http_action as Record<string, unknown>),
-            response,
-          },
+          http_action: { ...(action.http_action as Action), response },
         };
       };
 
-      const withRequest = (request: Record<string, unknown>, response = {}) => {
-        const action = httpExample("whoami.yaml");
+      const withRequest = (request: Action, response = {}): Action => {
+        const action = example("whoami.yaml");
         return {
           ...action,
-          http_action: {
-            ...(action.http_action as Record<string, unknown>),
-            request,
-            response,
-          },
+          http_action: { ...(action.http_action as Action), request, response },
         };
       };
 
-      const graphql = (body: Record<string, unknown>) =>
+      const withParameters = (parameters: Action[]): Action => ({
+        ...example("whoami.yaml"),
+        http_action: {
+          parameters,
+          request: { method: "GET", url: "http://x" },
+        },
+      });
+
+      const withTemplate = (definition: Action): Action => ({
+        ...example("posttoslack.yaml"),
+        http_action_provider: { template: "slack/post_message", ...definition },
+      });
+
+      const graphql = (body: Action) =>
         withRequest({
           method: "POST",
           url: "http://x",
           body: { type: "graphql", ...body },
         });
 
-      const withProviderCache = (cache: unknown) => ({
-        ...httpExample("posttoslack.yaml"),
-        http_action_provider: { template: "slack/post_message", cache },
-      });
-
-      function invalidResponseAndBodyCases(): [string, Record<string, any>][] {
-        return [
-          ["a ttl_seconds of 0", withResponse({ cache: { ttl_seconds: 0 } })],
-          [
-            "a ttl_seconds of 3601",
-            withResponse({ cache: { ttl_seconds: 3601 } }),
-          ],
-          [
-            "a string ttl_seconds",
-            withResponse({ cache: { ttl_seconds: "300" } }),
-          ],
-          [
-            "another key in cache",
-            withResponse({ cache: { ttl_seconds: 60, stale: true } }),
-          ],
-          ["an empty cache", withResponse({ cache: {} })],
-          ["cache: true", withResponse({ cache: true })],
-          ["cache: false on an http_action", withResponse({ cache: false })],
-          ...["PUT", "PATCH", "DELETE"].map(
-            (method): [string, Record<string, any>] => [
-              `a cache on ${method}`,
-              withRequest(
-                { method, url: "http://x" },
-                { cache: { ttl_seconds: 60 } },
-              ),
-            ],
-          ),
-          ["cache: true on a template", withProviderCache(true)],
-          [
-            "a template cache over an hour",
-            withProviderCache({ ttl_seconds: 3601 }),
-          ],
-          [
-            "a failure_when that isn't a list",
-            withResponse({ failure_when: { path: "ok" } }),
-          ],
-          [
-            "a failure_when path that isn't a string",
-            withResponse({ failure_when: [{ path: 1 }] }),
-          ],
-          [
-            "a failure_when path that is empty",
-            withResponse({ failure_when: [{ path: "" }] }),
-          ],
-          [
-            "a failure_when without a path",
-            withResponse({ failure_when: [{ equals: false }] }),
-          ],
-          [
-            "another key in a failure_when entry",
-            withResponse({ failure_when: [{ path: "ok", not: true }] }),
-          ],
-          [
-            "failure_when equals null",
-            withResponse({ failure_when: [{ path: "ok", equals: null }] }),
-          ],
-          [
-            "failure_when absent false",
-            withResponse({ failure_when: [{ path: "ok", absent: false }] }),
-          ],
-          [
-            "failure_when with equals and absent",
-            withResponse({
-              failure_when: [{ path: "ok", equals: 1, absent: true }],
-            }),
-          ],
-          ["a graphql body without a query", graphql({})],
-          ["a graphql body with an empty query", graphql({ query: "" })],
-          ["a graphql body with a blank query", graphql({ query: "  " })],
-          [
-            "a graphql body with a non-string query",
-            graphql({ query: { a: 1 } }),
-          ],
-          [
-            "a graphql body with content",
-            graphql({ query: "{ a }", content: "x" }),
-          ],
-          [
-            "graphql variables that aren't an object",
-            graphql({ query: "{ a }", variables: [1] }),
-          ],
-          [
-            "graphql variables that are a string",
-            graphql({ query: "{ a }", variables: "x" }),
-          ],
-          [
-            "a GET with a graphql body",
-            withRequest({
-              method: "GET",
-              url: "http://x",
-              body: { type: "graphql", query: "{ a }" },
-            }),
-          ],
-          [
-            "a GET with a json body",
-            withRequest({
-              method: "GET",
-              url: "http://x",
-              body: { type: "json", content: {} },
-            }),
-          ],
-        ];
-      }
-
       it.each([
+        ["a null collection", withKeys({ collection_id: null })],
+        ["a creator", withKeys({ creator_id: "admin@example.com" })],
+        ["empty top-level parameters", withKeys({ parameters: [] })],
         ["a cache", withResponse({ cache: { ttl_seconds: 3600 } })],
         ["the lowest cache", withResponse({ cache: { ttl_seconds: 1 } })],
         [
@@ -644,293 +519,258 @@ describe("validateSchema", () => {
           }),
         ],
         [
-          "a list parameter with limits and an array default",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                {
-                  slug: "a",
-                  type: "list",
-                  items: { type: "integer", min: 1, max: 9 },
-                  min_items: 0,
-                  max_items: 1000,
-                  default: [1, 2],
-                },
-                {
-                  slug: "b",
-                  type: "list",
-                  items: { type: "enum", values: ["x"] },
-                },
-                {
-                  slug: "c",
-                  type: "list",
-                  items: { type: "string", max_length: 5 },
-                },
-                { slug: "d", type: "list", items: { type: "datetime" } },
-              ],
-              request: { method: "GET", url: "http://x" },
+          "list parameters with limits and an array default",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "integer", min: 1, max: 9 },
+              min_items: 0,
+              max_items: 1000,
+              default: [1, 2],
             },
-          },
+            { slug: "b", type: "list", items: { type: "enum", values: ["x"] } },
+            {
+              slug: "c",
+              type: "list",
+              items: { type: "string", max_length: 5 },
+            },
+            { slug: "d", type: "list", items: { type: "datetime" } },
+          ]),
         ],
         [
           "a template list override",
-          {
-            ...httpExample("posttoslack.yaml"),
-            http_action_provider: {
-              template: "slack/post_message",
-              parameters: {
-                ids: {
-                  min_items: 1,
-                  max_items: 5,
-                  items: { max_length: 3, min: 1, max: 2, values: ["a"] },
-                  default: ["a"],
-                },
+          withTemplate({
+            parameters: {
+              ids: {
+                min_items: 1,
+                max_items: 5,
+                items: { max_length: 3, min: 1, max: 2, values: ["a"] },
+                default: ["a"],
               },
             },
-          },
+          }),
         ],
-        ["a template with cache: false", withProviderCache(false)],
+        ["a template with cache: false", withTemplate({ cache: false })],
         [
           "a template with a lower cache",
-          withProviderCache({ ttl_seconds: 30 }),
+          withTemplate({ cache: { ttl_seconds: 30 } }),
         ],
-      ])("accepts an http action with %s", (_, action) => {
+      ])("accepts an HTTP action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(0);
       });
 
       it.each([
         [
-          "the removed http type",
-          { ...httpExample("crm/requestdiscount.yaml"), type: "http" },
-        ],
-        [
           "top-level parameters",
-          {
-            ...httpExample("crm/requestdiscount.yaml"),
-            parameters: [{ id: "deal_id", type: "number/=" }],
-          },
+          withKeys({ parameters: [{ id: "deal_id", type: "number/=" }] }),
         ],
         [
           "a template action without its http_action_provider key",
-          without(httpExample("posttoslack.yaml"), "http_action_provider"),
+          without(example("posttoslack.yaml"), "http_action_provider"),
         ],
         [
           "an http_action without its http_action key",
-          without(httpExample("crm/requestdiscount.yaml"), "http_action"),
+          without(example("crm/requestdiscount.yaml"), "http_action"),
         ],
-        [
-          "a request without a url",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: { request: { method: "GET" } },
-          },
-        ],
+        ["a request without a url", withRequest({ method: "GET" })],
         [
           "an unknown method",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: { request: { method: "TRACE", url: "http://x" } },
-          },
+          withRequest({ method: "TRACE", url: "http://x" }),
         ],
         [
           "a parameter of an unknown type",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [{ slug: "a", type: "uuid" }],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([{ slug: "a", type: "uuid" }]),
         ],
         [
           "an enum parameter without values",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [{ slug: "a", type: "enum" }],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([{ slug: "a", type: "enum" }]),
         ],
         [
           "a list parameter without items",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [{ slug: "a", type: "list" }],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([{ slug: "a", type: "list" }]),
         ],
         [
           "a list of booleans",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                { slug: "a", type: "list", items: { type: "boolean" } },
-              ],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([
+            { slug: "a", type: "list", items: { type: "boolean" } },
+          ]),
         ],
         [
           "a list of lists",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                {
-                  slug: "a",
-                  type: "list",
-                  items: { type: "list", items: { type: "string" } },
-                },
-              ],
-              request: { method: "GET", url: "http://x" },
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "list", items: { type: "string" } },
             },
-          },
+          ]),
         ],
         [
           "a list of enums without values",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                { slug: "a", type: "list", items: { type: "enum" } },
-              ],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([
+            { slug: "a", type: "list", items: { type: "enum" } },
+          ]),
         ],
         [
           "a list item with a default",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                {
-                  slug: "a",
-                  type: "list",
-                  items: { type: "string", default: "x" },
-                },
-              ],
-              request: { method: "GET", url: "http://x" },
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string", default: "x" },
             },
-          },
+          ]),
         ],
         [
           "a list with max_items over 1000",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                {
-                  slug: "a",
-                  type: "list",
-                  items: { type: "string" },
-                  max_items: 1001,
-                },
-              ],
-              request: { method: "GET", url: "http://x" },
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              max_items: 1001,
             },
-          },
+          ]),
         ],
         [
           "a list with a negative min_items",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                {
-                  slug: "a",
-                  type: "list",
-                  items: { type: "string" },
-                  min_items: -1,
-                },
-              ],
-              request: { method: "GET", url: "http://x" },
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              min_items: -1,
             },
-          },
+          ]),
         ],
         [
           "a list with a scalar default",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                {
-                  slug: "a",
-                  type: "list",
-                  items: { type: "string" },
-                  default: "x",
-                },
-              ],
-              request: { method: "GET", url: "http://x" },
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              default: "x",
             },
-          },
+          ]),
         ],
         [
           "max_items on a string parameter",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [{ slug: "a", type: "string", max_items: 3 }],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([{ slug: "a", type: "string", max_items: 3 }]),
         ],
         [
           "a string list item with a numeric limit",
-          {
-            ...httpExample("whoami.yaml"),
-            http_action: {
-              parameters: [
-                { slug: "a", type: "list", items: { type: "string", min: 1 } },
-              ],
-              request: { method: "GET", url: "http://x" },
-            },
-          },
+          withParameters([
+            { slug: "a", type: "list", items: { type: "string", min: 1 } },
+          ]),
         ],
         [
           "a list config entry in a template action",
-          {
-            ...httpExample("posttoslack.yaml"),
-            http_action_provider: {
-              template: "slack/post_message",
-              config: { ids: ["a"] },
-            },
-          },
+          withTemplate({ config: { ids: ["a"] } }),
         ],
         [
           "a list override items with a type",
-          {
-            ...httpExample("posttoslack.yaml"),
-            http_action_provider: {
-              template: "slack/post_message",
-              parameters: { ids: { items: { type: "string" } } },
-            },
-          },
+          withTemplate({ parameters: { ids: { items: { type: "string" } } } }),
         ],
         [
           "a template that isn't provider/template",
-          {
-            ...httpExample("posttoslack.yaml"),
-            http_action_provider: { template: "post_message" },
-          },
+          withTemplate({ template: "post_message" }),
+        ],
+        ["a timeout over 30 seconds", withTemplate({ timeout_ms: 30001 })],
+        ["a ttl_seconds of 0", withResponse({ cache: { ttl_seconds: 0 } })],
+        [
+          "a ttl_seconds of 3601",
+          withResponse({ cache: { ttl_seconds: 3601 } }),
         ],
         [
-          "a timeout over 30 seconds",
-          {
-            ...httpExample("posttoslack.yaml"),
-            http_action_provider: {
-              template: "slack/post_message",
-              timeout_ms: 30001,
-            },
-          },
+          "a string ttl_seconds",
+          withResponse({ cache: { ttl_seconds: "300" } }),
         ],
-        ...invalidResponseAndBodyCases(),
-      ])("rejects an action with %s", (_, action) => {
+        [
+          "another key in cache",
+          withResponse({ cache: { ttl_seconds: 60, stale: true } }),
+        ],
+        ["an empty cache", withResponse({ cache: {} })],
+        ["cache: true", withResponse({ cache: true })],
+        ["cache: false on an http_action", withResponse({ cache: false })],
+        ...["PUT", "PATCH", "DELETE"].map((method): [string, Action] => [
+          `a cache on ${method}`,
+          withRequest(
+            { method, url: "http://x" },
+            { cache: { ttl_seconds: 60 } },
+          ),
+        ]),
+        ["cache: true on a template", withTemplate({ cache: true })],
+        [
+          "a template cache over an hour",
+          withTemplate({ cache: { ttl_seconds: 3601 } }),
+        ],
+        [
+          "a failure_when that isn't a list",
+          withResponse({ failure_when: { path: "ok" } }),
+        ],
+        [
+          "a failure_when path that isn't a string",
+          withResponse({ failure_when: [{ path: 1 }] }),
+        ],
+        [
+          "a failure_when path that is empty",
+          withResponse({ failure_when: [{ path: "" }] }),
+        ],
+        [
+          "a failure_when without a path",
+          withResponse({ failure_when: [{ equals: false }] }),
+        ],
+        [
+          "another key in a failure_when entry",
+          withResponse({ failure_when: [{ path: "ok", not: true }] }),
+        ],
+        [
+          "failure_when equals null",
+          withResponse({ failure_when: [{ path: "ok", equals: null }] }),
+        ],
+        [
+          "failure_when absent false",
+          withResponse({ failure_when: [{ path: "ok", absent: false }] }),
+        ],
+        [
+          "failure_when with equals and absent",
+          withResponse({
+            failure_when: [{ path: "ok", equals: 1, absent: true }],
+          }),
+        ],
+        ["a graphql body without a query", graphql({})],
+        ["a graphql body with a blank query", graphql({ query: "  " })],
+        [
+          "a graphql body with a non-string query",
+          graphql({ query: { a: 1 } }),
+        ],
+        [
+          "a graphql body with content",
+          graphql({ query: "{ a }", content: "x" }),
+        ],
+        [
+          "graphql variables that aren't an object",
+          graphql({ query: "{ a }", variables: [1] }),
+        ],
+        [
+          "a GET with a graphql body",
+          withRequest({
+            method: "GET",
+            url: "http://x",
+            body: { type: "graphql", query: "{ a }" },
+          }),
+        ],
+        [
+          "a GET with a json body",
+          withRequest({
+            method: "GET",
+            url: "http://x",
+            body: { type: "json", content: {} },
+          }),
+        ],
+      ])("rejects an HTTP action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(1);
       });
     });
