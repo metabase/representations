@@ -67,10 +67,7 @@ describe("custom viz plugin schema", () => {
       "an identifier with surrounding whitespace",
       { ...PLUGIN, identifier: " thumbs " },
     ],
-    [
-      "an entity_id from older exports",
-      { ...PLUGIN, entity_id: "cUsToMvIzPlUgIn0ExAmP" },
-    ],
+    ["an unknown extra field", { ...PLUGIN, extra: "ignored" }],
     [
       "an identifier a directory can't be named after",
       { ...PLUGIN, identifier: "@acme/thumbs #2" },

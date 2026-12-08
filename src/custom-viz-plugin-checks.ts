@@ -112,7 +112,10 @@ export function checkCustomVizPlugin(
   if (Array.isArray(doc.files)) {
     for (const required of [MANIFEST, INDEX]) {
       if (!listed(required)) {
-        errors.push({ path: "/files", message: `must list ${required}` });
+        errors.push({
+          path: "/files",
+          message: `must list ${JSON.stringify(required)}`,
+        });
       }
     }
     files.forEach((file, i) => {
@@ -162,10 +165,11 @@ export function checkCustomVizPlugin(
     });
   }
   if (typeof icon === "string") {
+    const isSvg = icon.toLowerCase().endsWith(".svg");
     // The icon is the one asset an instance serves, and Metabase accepts it
     // only as an SVG file: it refuses the upload and fails the import
     // otherwise.
-    if (!icon.toLowerCase().endsWith(".svg")) {
+    if (!isSvg) {
       errors.push({
         path: "/",
         message: `manifest icon ${JSON.stringify(icon)} must be an SVG file`,
@@ -176,13 +180,13 @@ export function checkCustomVizPlugin(
     const iconFile = `dist/assets/${normalizePath(icon)}`;
     if (
       Array.isArray(doc.files) &&
-      icon.toLowerCase().endsWith(".svg") &&
+      isSvg &&
       isSafeRelativePath(icon) &&
       !listed(iconFile)
     ) {
       errors.push({
         path: "/files",
-        message: `must list the manifest's icon ${iconFile}`,
+        message: `must list the manifest's icon ${JSON.stringify(iconFile)}`,
       });
     }
   }

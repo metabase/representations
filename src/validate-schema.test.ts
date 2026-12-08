@@ -166,7 +166,7 @@ describe("validateSchema", () => {
         (file) => {
           writeEntity({ files: FILES.filter((f) => f !== file) });
 
-          expect(messages()).toEqual([`must list ${file}`]);
+          expect(messages()).toEqual([`must list ${JSON.stringify(file)}`]);
         },
       );
 
@@ -174,7 +174,7 @@ describe("validateSchema", () => {
         writeEntity({ files: ["dist/index.js", "metabase-plugin.json"] });
 
         expect(messages()).toEqual([
-          "must list the manifest's icon dist/assets/icon.svg",
+          'must list the manifest\'s icon "dist/assets/icon.svg"',
         ]);
       });
 
