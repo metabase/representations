@@ -111,11 +111,31 @@ describe("validateSchema", () => {
           join(workdir, "custom_viz_plugins", directory),
         );
 
-      const renameIdentifier = (identifier: string) => {
+      const FILES = [
+        "dist/assets/icon.svg",
+        "dist/index.js",
+        "metabase-plugin.json",
+      ];
+
+      // Rewrites the plugin's entity; `files: null` leaves the list out.
+      const writeEntity = ({
+        files = FILES,
+        identifier = "thumbs",
+      }: { files?: string[] | null; identifier?: string } = {}) =>
         writeFileSync(
           join(workdir, ENTITY),
-          `files:\n- dist/index.js\n- metabase-plugin.json\nidentifier: ${identifier}\nserdes/meta:\n- model: CustomVizPlugin\n`,
+          yaml.dump({
+            ...(files && { files }),
+            identifier,
+            "serdes/meta": [{ model: "CustomVizPlugin" }],
+          }),
         );
+
+      const renameIdentifier = (identifier: string) => {
+        writeEntity({
+          files: ["dist/index.js", "metabase-plugin.json"],
+          identifier,
+        });
         writeFileSync(
           join(workdir, MANIFEST),
           JSON.stringify({ name: identifier }),
@@ -136,10 +156,7 @@ describe("validateSchema", () => {
       });
 
       it("fails when the entity doesn't list its files", () => {
-        writeFileSync(
-          join(workdir, ENTITY),
-          "identifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n",
-        );
+        writeEntity({ files: null });
 
         expect(messages()).toEqual(["must have required property 'files'"]);
       });
@@ -147,34 +164,54 @@ describe("validateSchema", () => {
       it.each([["dist/index.js"], ["metabase-plugin.json"]])(
         "fails when files doesn't list %s",
         (file) => {
-          writeFileSync(
-            join(workdir, ENTITY),
-            `files:\n${[
-              "dist/assets/icon.svg",
-              "dist/index.js",
-              "metabase-plugin.json",
-            ]
-              .filter((f) => f !== file)
-              .map((f) => `- ${f}\n`)
-              .join(
-                "",
-              )}identifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n`,
-          );
+          writeEntity({ files: FILES.filter((f) => f !== file) });
 
           expect(messages()).toEqual([`must list ${file}`]);
         },
       );
 
       it("fails when files doesn't list the manifest's icon", () => {
-        writeFileSync(
-          join(workdir, ENTITY),
-          "files:\n- dist/index.js\n- metabase-plugin.json\nidentifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n",
-        );
+        writeEntity({ files: ["dist/index.js", "metabase-plugin.json"] });
 
         expect(messages()).toEqual([
           "must list the manifest's icon dist/assets/icon.svg",
         ]);
       });
+
+      it.each([
+        ["an absolute path", "/etc/hosts"],
+        ["a path out of the directory", "../thumbs/dist/index.js"],
+        ["a .. segment inside the path", "dist/../dist/index.js"],
+        ["a backslash", "dist\\index.js"],
+        ["an empty segment", "dist//index.js"],
+        ["a trailing slash", "dist/"],
+        ["only a .", "."],
+      ])("fails a listed file with %s, which Metabase refuses", (_, file) => {
+        writeEntity({ files: [...FILES, file] });
+
+        expect(messages()).toEqual([
+          `${JSON.stringify(file)} is not a path inside the plugin's directory: Metabase refuses to import it`,
+        ]);
+      });
+
+      it("accepts a listed file with a . segment, as Metabase does", () => {
+        writeEntity({ files: [...FILES, "./dist/index.js"] });
+
+        expect(messages()).toEqual([]);
+      });
+
+      it.each([["../icon.svg"], ["/icon.svg"], ["assets/../../icon.svg"]])(
+        "doesn't require an icon at %s, which Metabase doesn't serve",
+        (icon) => {
+          writeFileSync(
+            join(workdir, MANIFEST),
+            JSON.stringify({ name: "thumbs", icon }),
+          );
+          writeEntity({ files: ["dist/index.js", "metabase-plugin.json"] });
+
+          expect(messages()).toEqual([]);
+        },
+      );
 
       it("fails when a listed file is missing", () => {
         rmSync(join(workdir, PLUGIN, "dist", "assets", "icon.svg"));
@@ -255,10 +292,13 @@ describe("validateSchema", () => {
           join(workdir, PLUGIN, "dist", "assets", "icon.svg"),
           join(workdir, PLUGIN, "dist", "assets", "Icon.SVG"),
         );
-        writeFileSync(
-          join(workdir, ENTITY),
-          "files:\n- dist/assets/Icon.SVG\n- dist/index.js\n- metabase-plugin.json\nidentifier: thumbs\nserdes/meta:\n- model: CustomVizPlugin\n",
-        );
+        writeEntity({
+          files: [
+            "dist/assets/Icon.SVG",
+            "dist/index.js",
+            "metabase-plugin.json",
+          ],
+        });
         writeFileSync(
           join(workdir, MANIFEST),
           '{ "name": "thumbs", "icon": "./Icon.SVG" }\n',
@@ -292,10 +332,7 @@ describe("validateSchema", () => {
       });
 
       it("reports schema errors and identifier errors together", () => {
-        writeFileSync(
-          join(workdir, ENTITY),
-          "identifier: thumbs-up\nserdes/meta:\n- model: CustomVizPlugin\n",
-        );
+        writeEntity({ files: null, identifier: "thumbs-up" });
         writeFileSync(join(workdir, MANIFEST), '{ "name": "thumbs-down" }\n');
 
         expect(messages()).toEqual([

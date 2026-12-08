@@ -1,10 +1,17 @@
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import type { FormatsPlugin } from "ajv-formats";
-import { existsSync, readFileSync } from "fs";
+import { readFileSync } from "fs";
 import { globSync } from "glob";
 import yaml from "js-yaml";
 import { createRequire } from "node:module";
-import { basename, dirname, resolve } from "path";
+import { resolve } from "path";
+import {
+  checkCustomVizPlugin,
+  warnCustomVizPlugin,
+} from "./custom-viz-plugin-checks.js";
+import type { Check, ValidationError } from "./validation-types.js";
+
+export type { ValidationError } from "./validation-types.js";
 
 const addFormats: FormatsPlugin = createRequire(import.meta.url)("ajv-formats");
 
@@ -26,11 +33,6 @@ const IMPORT_PATHS = [
 
 export type ValidateSchemaOptions = {
   folder: string;
-};
-
-export type ValidationError = {
-  path: string;
-  message: string;
 };
 
 // Warnings flag what Metabase imports but would not export as written; they
@@ -57,151 +59,13 @@ export type ValidateSchemaResult = {
   warned: number;
 };
 
-// Rules a schema can't express because they reach outside the file: its
-// path, or a sibling file. Keyed by model, like the validators.
-type Check = (doc: any, fullPath: string) => ValidationError[];
-
-// Mirrors `slugify-name` in Metabase's
-// `metabase-enterprise.serialization.v2.storage.util`, which names the
-// directory an export writes a plugin to. Valid identifiers are ASCII, so its
-// byte and character limits are the same 100-character cap.
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}_.]/gu, "_")
-    .slice(0, 100);
-}
-
+// Keyed by model, like the validators.
 const WARNINGS: Record<string, Check> = {
-  CustomVizPlugin(doc, fullPath) {
-    if (typeof doc.identifier !== "string") {
-      return [];
-    }
-    const directory = basename(dirname(fullPath));
-    const slug = slugify(doc.identifier);
-    // An export adds `_2`, `_3`, ... when two plugins' slugs coincide.
-    const suffix = directory.startsWith(slug)
-      ? directory.slice(slug.length)
-      : null;
-    if (suffix === "" || (suffix !== null && /^_\d+$/.test(suffix))) {
-      return [];
-    }
-    return [
-      {
-        path: "/",
-        message:
-          `directory ${JSON.stringify(directory)} is not the slugified identifier ` +
-          `${JSON.stringify(slug)}: an export moves the plugin's YAML and bundle there ` +
-          `and leaves other files behind`,
-      },
-    ];
-  },
+  CustomVizPlugin: warnCustomVizPlugin,
 };
 
-const MANIFEST = "metabase-plugin.json";
-
-// Mirrors `normalize-path` in Metabase's custom viz plugin manifest: drops
-// empty and `.` segments and resolves `..`.
-function normalizePath(path: string): string {
-  const segments: string[] = [];
-  for (const segment of path.split("/")) {
-    if (segment === "" || segment === ".") {
-      continue;
-    }
-    if (
-      segment === ".." &&
-      segments.length > 0 &&
-      segments[segments.length - 1] !== ".."
-    ) {
-      segments.pop();
-    } else {
-      segments.push(segment);
-    }
-  }
-  return segments.join("/");
-}
-const INDEX = "dist/index.js";
-
 const CHECKS: Record<string, Check> = {
-  CustomVizPlugin(doc, fullPath) {
-    const errors: ValidationError[] = [];
-    const dir = dirname(fullPath);
-    // Metabase reads only the files `files` lists: one it doesn't list is
-    // left out of the bundle, and one it lists but can't find is read as
-    // missing. The schema reports a missing or malformed list.
-    const files: string[] = Array.isArray(doc.files)
-      ? doc.files.filter((f: unknown) => typeof f === "string")
-      : [];
-    const listed = (path: string) => files.includes(path);
-    if (Array.isArray(doc.files)) {
-      for (const required of [MANIFEST, INDEX]) {
-        if (!listed(required)) {
-          errors.push({ path: "/files", message: `must list ${required}` });
-        }
-      }
-      files.forEach((file, i) => {
-        if (!existsSync(resolve(dir, file))) {
-          errors.push({
-            path: `/files/${i}`,
-            message: `${JSON.stringify(file)} is missing beside the entity`,
-          });
-        }
-      });
-    }
-
-    const manifestPath = resolve(dir, MANIFEST);
-    if (!existsSync(manifestPath)) {
-      if (!listed(MANIFEST)) {
-        errors.push({
-          path: "/",
-          message: `missing ${MANIFEST} beside the entity`,
-        });
-      }
-      return errors;
-    }
-    let name: unknown;
-    let icon: unknown;
-    try {
-      ({ name, icon } = JSON.parse(readFileSync(manifestPath, "utf8")));
-    } catch (e: any) {
-      errors.push({
-        path: "/",
-        message: `invalid ${MANIFEST}: ${e.message}`,
-      });
-      return errors;
-    }
-    if (name === undefined) {
-      errors.push({ path: "/", message: `${MANIFEST} has no name` });
-    } else if (name !== doc.identifier) {
-      errors.push({
-        path: "/identifier",
-        message: `must equal the manifest's name ${JSON.stringify(name)}`,
-      });
-    }
-    if (typeof icon === "string") {
-      // The icon is the one asset an instance serves, and Metabase accepts it
-      // only as an SVG file: it refuses the upload and fails the import
-      // otherwise.
-      if (!icon.toLowerCase().endsWith(".svg")) {
-        errors.push({
-          path: "/",
-          message: `manifest icon ${JSON.stringify(icon)} must be an SVG file`,
-        });
-      }
-      const iconFile = `dist/assets/${normalizePath(icon)}`;
-      if (
-        Array.isArray(doc.files) &&
-        icon.toLowerCase().endsWith(".svg") &&
-        !listed(iconFile)
-      ) {
-        errors.push({
-          path: "/files",
-          message: `must list the manifest's icon ${iconFile}`,
-        });
-      }
-    }
-    return errors;
-  },
+  CustomVizPlugin: checkCustomVizPlugin,
 };
 
 function extractModel(schema: any): string | null {
