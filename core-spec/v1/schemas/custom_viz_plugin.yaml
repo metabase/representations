@@ -1,0 +1,59 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Custom Viz Plugin
+description: >
+  The `custom_viz_plugin.yaml` at the root of a custom viz plugin's directory,
+  `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`: the plugin's own
+  serialized entity. Unlike other entities it has no `entity_id`: its
+  `identifier` is its identity, and must be the manifest's `name`, which
+  this file can't check. Metabase imports a plugin from any directory, but
+  exports it to its identifier slugified, so the validator warns about any
+  other name.
+type: object
+required:
+  - identifier
+  - files
+  - serdes/meta
+properties:
+  identifier:
+    type: string
+    description: >
+      The plugin's identifier, any string without `:` that isn't blank. It
+      names the `custom:<identifier>` display type, and `:` separates the
+      parts of `custom:<identifier>:<setting>` keys. It is matched exactly,
+      case and surrounding whitespace included.
+    pattern: '^(?=[^:]*\S)[^:]+$'
+  files:
+    type: array
+    description: >
+      The bundle's files beside this YAML, as paths relative to its
+      directory. Metabase reads only these on import: the manifest,
+      `dist/index.js`, and the icon the manifest names under `dist/assets/`.
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      minLength: 1
+  created_at:
+    type: string
+    format: date-time
+    description: Creation timestamp (ISO 8601)
+  serdes/meta:
+    type: array
+    description: Identity path for serialization, a single `CustomVizPlugin` entry
+    minItems: 1
+    maxItems: 1
+    items:
+      type: object
+      required:
+        - model
+      properties:
+        id:
+          type: string
+          description: The plugin's identifier
+        label:
+          type: string
+          description: The plugin's identifier, slugified
+        model:
+          type: string
+          const: CustomVizPlugin
+additionalProperties: true
