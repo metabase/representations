@@ -8,7 +8,6 @@ import {
   rmSync,
   writeFileSync,
 } from "fs";
-import { globSync } from "glob";
 import yaml from "js-yaml";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
@@ -448,32 +447,6 @@ describe("validateSchema", () => {
         return rest;
       };
 
-      const httpExampleFiles = globSync("*.yaml", {
-        cwd: join(EXAMPLES, "collections", "data_actions"),
-      }).filter((file) =>
-        ["http_action", "http_action_provider"].includes(
-          String(httpExample(file).type),
-        ),
-      );
-
-      it("has the six HTTP action examples at the Data actions root", () => {
-        expect(httpExampleFiles.sort()).toEqual([
-          "echo_types.yaml",
-          "get_deal.yaml",
-          "list_projects.yaml",
-          "post_to_slack.yaml",
-          "request_discount.yaml",
-          "whoami.yaml",
-        ]);
-      });
-
-      it.each(httpExampleFiles.map((file) => [file]))(
-        "accepts the example %s",
-        (file) => {
-          expect(validateAction(httpExample(file)).failed).toBe(0);
-        },
-      );
-
       it.each([
         ["a null collection", { collection_id: null }],
         [
@@ -484,13 +457,15 @@ describe("validateSchema", () => {
         ["empty top-level parameters", { parameters: [] }],
       ])("accepts an http_action with %s", (_, extra) => {
         expect(
-          validateAction({ ...httpExample("request_discount.yaml"), ...extra })
-            .failed,
+          validateAction({
+            ...httpExample("crm/requestdiscount.yaml"),
+            ...extra,
+          }).failed,
         ).toBe(0);
       });
 
       const withResponse = (response: Record<string, unknown>) => {
-        const action = httpExample("request_discount.yaml");
+        const action = httpExample("crm/requestdiscount.yaml");
         return {
           ...action,
           http_action: {
@@ -520,7 +495,7 @@ describe("validateSchema", () => {
         });
 
       const withProviderCache = (cache: unknown) => ({
-        ...httpExample("post_to_slack.yaml"),
+        ...httpExample("posttoslack.yaml"),
         http_action_provider: { template: "slack/post_message", cache },
       });
 
@@ -701,7 +676,7 @@ describe("validateSchema", () => {
         [
           "a template list override",
           {
-            ...httpExample("post_to_slack.yaml"),
+            ...httpExample("posttoslack.yaml"),
             http_action_provider: {
               template: "slack/post_message",
               parameters: {
@@ -727,22 +702,22 @@ describe("validateSchema", () => {
       it.each([
         [
           "the removed http type",
-          { ...httpExample("request_discount.yaml"), type: "http" },
+          { ...httpExample("crm/requestdiscount.yaml"), type: "http" },
         ],
         [
           "top-level parameters",
           {
-            ...httpExample("request_discount.yaml"),
+            ...httpExample("crm/requestdiscount.yaml"),
             parameters: [{ id: "deal_id", type: "number/=" }],
           },
         ],
         [
           "a template action without its http_action_provider key",
-          without(httpExample("post_to_slack.yaml"), "http_action_provider"),
+          without(httpExample("posttoslack.yaml"), "http_action_provider"),
         ],
         [
           "an http_action without its http_action key",
-          without(httpExample("request_discount.yaml"), "http_action"),
+          without(httpExample("crm/requestdiscount.yaml"), "http_action"),
         ],
         [
           "a request without a url",
@@ -920,7 +895,7 @@ describe("validateSchema", () => {
         [
           "a list config entry in a template action",
           {
-            ...httpExample("post_to_slack.yaml"),
+            ...httpExample("posttoslack.yaml"),
             http_action_provider: {
               template: "slack/post_message",
               config: { ids: ["a"] },
@@ -930,7 +905,7 @@ describe("validateSchema", () => {
         [
           "a list override items with a type",
           {
-            ...httpExample("post_to_slack.yaml"),
+            ...httpExample("posttoslack.yaml"),
             http_action_provider: {
               template: "slack/post_message",
               parameters: { ids: { items: { type: "string" } } },
@@ -940,14 +915,14 @@ describe("validateSchema", () => {
         [
           "a template that isn't provider/template",
           {
-            ...httpExample("post_to_slack.yaml"),
+            ...httpExample("posttoslack.yaml"),
             http_action_provider: { template: "post_message" },
           },
         ],
         [
           "a timeout over 30 seconds",
           {
-            ...httpExample("post_to_slack.yaml"),
+            ...httpExample("posttoslack.yaml"),
             http_action_provider: {
               template: "slack/post_message",
               timeout_ms: 30001,

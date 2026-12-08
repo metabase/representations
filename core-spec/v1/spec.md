@@ -2449,12 +2449,23 @@ A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards.
 | `sign_identity` | boolean | No | Overrides the template's identity setting |
 | `cache` | `false` or map | No | `false` keeps no result of the template's; `{ttl_seconds}` lowers the template's TTL (Metabase refuses a higher one) |
 
-**HTTP action** (`collections/data_actions/request_discount.yaml`, at the data actions root):
+**A data actions folder** (`collections/data_actions/crm.yaml`):
+
+```yaml
+name: CRM
+namespace: data-actions
+entity_id: cRmAcTiOnS0ExAmPlE0x1
+serdes/meta:
+- model: Collection
+```
+
+**HTTP action in that folder** (`collections/data_actions/crm/requestdiscount.yaml`):
 
 ```yaml
 name: requestDiscount
 description: Send a discount request to the CRM for approval
 entity_id: 2cfpNUk0Pb5sItOz4jVAg
+collection_id: cRmAcTiOnS0ExAmPlE0x1
 type: http_action
 http_action:
   parameters:
@@ -2466,6 +2477,9 @@ http_action:
     required: true
     min: 0
     max: 50
+  - slug: reason
+    type: string
+    max_length: 500
   - slug: priority
     type: enum
     values: [low, normal, high]
@@ -2478,25 +2492,31 @@ http_action:
     headers:
       Authorization: "Bearer {{secrets.crm_api_token}}"
       X-Idempotency-Key: "{{request.id}}"
+    query:
+      source: metabase
     body:
       type: json
       content:
         discount: "{{params.discount_pct}}"
+        reason: "{{params.reason}}"
         priority: "{{params.priority}}"
+        requested_by: { id: "{{user.id}}", email: "{{user.email}}" }
     timeout_ms: 10000
+    sign_identity: true
   response:
     success_status: [201]
     error_message: error.message
     result:
       request_id: { path: id, type: string }
       status: { type: enum, values: [approved, pending_approval] }
+      approved_by: string
 serdes/meta:
 - model: Action
 ```
 
-**HTTP action that reads GraphQL** (`collections/data_actions/list_projects.yaml`): a `graphql` body, the default failure condition listed out, and a cache of a minute. See also `collections/data_actions/get_deal.yaml` for a cached `GET`.
+**HTTP action that reads GraphQL** (`collections/data_actions/listprojects.yaml`): a `graphql` body, the default failure condition listed out, and a cache of a minute. See also `collections/data_actions/crm/getdeal.yaml` for a cached `GET`, and `collections/data_actions/echotypes.yaml` for every parameter type.
 
-**HTTP action that uses a template** (`collections/data_actions/post_to_slack.yaml`). The template, which Metabase ships and which isn't part of the representation, fails on Slack's `200 {ok: false, error}` with `response: {error_message: error, failure_when: [{path: ok, equals: false}]}`:
+**HTTP action that uses a template** (`collections/data_actions/posttoslack.yaml`, at the data actions root). The template, which Metabase ships and which isn't part of the representation, fails on Slack's `200 {ok: false, error}` with `response: {error_message: error, failure_when: [{path: ok, equals: false}]}`:
 
 ```yaml
 name: postToSlack
@@ -2511,6 +2531,8 @@ http_action_provider:
     slack_bot_token: slack_bot_token_support
   parameters:
     text: { max_length: 500 }
+    thread_ts: { hidden: true, default: "" }
+  timeout_ms: 8000
 serdes/meta:
 - model: Action
 ```

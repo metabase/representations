@@ -13,4 +13,4 @@ http_action_provider:
     thread_ts: { hidden: true, default: "" }
   timeout_ms: 8000
 serdes/meta:
-  - model: Action
+- model: Action

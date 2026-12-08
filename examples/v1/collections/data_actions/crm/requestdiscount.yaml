@@ -1,24 +1,25 @@
 name: requestDiscount
-description: Send a discount request to the test CRM for approval
+description: Send a discount request to the CRM for approval
 entity_id: 2cfpNUk0Pb5sItOz4jVAg
+collection_id: cRmAcTiOnS0ExAmPlE0x1
 type: http_action
 http_action:
   parameters:
-    - slug: deal_id
-      type: integer
-      required: true
-    - slug: discount_pct
-      type: number
-      required: true
-      min: 0
-      max: 50
-    - slug: reason
-      type: string
-      max_length: 500
-    - slug: priority
-      type: enum
-      values: [low, normal, high]
-      default: normal
+  - slug: deal_id
+    type: integer
+    required: true
+  - slug: discount_pct
+    type: number
+    required: true
+    min: 0
+    max: 50
+  - slug: reason
+    type: string
+    max_length: 500
+  - slug: priority
+    type: enum
+    values: [low, normal, high]
+    default: normal
   secrets: [crm_api_token]
   env: [crm_base_url]
   request:
@@ -46,4 +47,4 @@ http_action:
       status: { type: enum, values: [approved, pending_approval] }
       approved_by: string
 serdes/meta:
-  - model: Action
+- model: Action

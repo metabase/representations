@@ -1,6 +1,7 @@
 name: getDeal
 description: Read a deal from the CRM, keeping the answer for five minutes
 entity_id: gEtDeAlFrOmThEcRm0ExA
+collection_id: cRmAcTiOnS0ExAmPlE0x1
 type: http_action
 http_action:
   parameters:
