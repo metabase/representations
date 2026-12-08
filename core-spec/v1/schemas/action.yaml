@@ -256,7 +256,7 @@ $defs:
     type: string
     description: >
       An HTTP action's name, which a data app's generated types use as a key, a
-      parameter's slug, or the name of a secret or an env value
+      parameter's slug, or the name of a secret or a variable
     maxLength: 254
     pattern: ^[A-Za-z][A-Za-z0-9_]*$
   key:
@@ -383,7 +383,7 @@ $defs:
       The request body by `type`: `json` with any JSON value but null as its
       `content`, `form` with a map of name to template, `text` with one
       template, `graphql` with a `query` that is sent as written and optional
-      `variables`, or `none`
+      GraphQL `variables`, or `none`
     type: object
     required: [type]
     oneOf:
@@ -417,7 +417,7 @@ $defs:
             pattern: \S
           variables:
             type: object
-            description: A map filled in as a `json` body's content is
+            description: The GraphQL variables, a map filled in as a `json` body's content is
       - type: object
         additionalProperties: false
         properties:
@@ -525,7 +525,7 @@ $defs:
   http_action:
     description: >
       The definition of an action of type `http_action`: its typed parameters,
-      the names of the secrets and env values it uses, the request it sends and
+      the names of the secrets and variables it uses, the request it sends and
       how it reads the response.
     type: object
     required: [request]
@@ -538,9 +538,9 @@ $defs:
         type: array
         description: Names of the instance secrets the request's `{{secrets.*}}` placeholders read
         items: { $ref: "#/$defs/name" }
-      env:
+      variables:
         type: array
-        description: Names of the instance env values the request's `{{env.*}}` placeholders read
+        description: Names of the instance variables the request's `{{variables.*}}` placeholders read
         items: { $ref: "#/$defs/name" }
       request: { $ref: "#/$defs/request" }
       response: { $ref: "#/$defs/response" }
@@ -588,7 +588,7 @@ $defs:
     description: >
       The definition of an action of type `http_action_provider`: the template
       it uses, as `provider/template`, the values of the template's config, the
-      secret and env value each of the template's slots reads when it isn't the
+      secret and variable each of the template's slots reads when it isn't the
       one the slot names, how it narrows the template's parameters, and its
       timeout, identity and cache overrides.
     type: object
@@ -601,7 +601,7 @@ $defs:
         pattern: ^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$
       config:
         type: object
-        description: The values of the template's config, which may hold literals and `{{env.*}}`
+        description: The values of the template's config, which may hold literals and `{{variables.*}}`
         propertyNames: { $ref: "#/$defs/key" }
         additionalProperties: { type: [string, number, boolean] }
       secrets:
@@ -609,9 +609,9 @@ $defs:
         description: Slot of the template's provider to the name of the instance secret it reads
         propertyNames: { $ref: "#/$defs/key" }
         additionalProperties: { $ref: "#/$defs/name" }
-      env:
+      variables:
         type: object
-        description: Slot of the template's provider to the name of the instance env value it reads
+        description: Slot of the template's provider to the name of the instance variable it reads
         propertyNames: { $ref: "#/$defs/key" }
         additionalProperties: { $ref: "#/$defs/name" }
       parameters:

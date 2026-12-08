@@ -3,10 +3,10 @@ description: Ask the CRM who is calling, from the signed identity
 entity_id: Hk-7p5JHPqGp9Q2oM5r5n
 type: http_action
 http_action:
-  env: [crm_base_url]
+  variables: [crm_base_url]
   request:
     method: GET
-    url: "{{env.crm_base_url}}/identity/whoami"
+    url: "{{variables.crm_base_url}}/identity/whoami"
     sign_identity: true
   response:
     error_message: error.message

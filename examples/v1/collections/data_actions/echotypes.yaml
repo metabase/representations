@@ -20,10 +20,10 @@ http_action:
   - slug: tags
     type: list
     items: { type: string }
-  env: [crm_base_url]
+  variables: [crm_base_url]
   request:
     method: POST
-    url: "{{env.crm_base_url}}/echo/items/{{params.path_value}}"
+    url: "{{variables.crm_base_url}}/echo/items/{{params.path_value}}"
     query:
       note: "{{params.note}}"
     body:

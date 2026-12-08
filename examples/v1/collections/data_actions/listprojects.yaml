@@ -10,10 +10,10 @@ http_action:
     min: 1
     max: 100
   secrets: [linear_api_key]
-  env: [linear_api_url]
+  variables: [linear_api_url]
   request:
     method: POST
-    url: "{{env.linear_api_url}}/graphql"
+    url: "{{variables.linear_api_url}}/graphql"
     headers:
       Authorization: "{{secrets.linear_api_key}}"
     body:

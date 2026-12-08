@@ -2362,14 +2362,14 @@ An action is exported with its collection, like a card, under that collection's 
 
 An **HTTP action** calls an external HTTP API on behalf of a data app's user. Like a query action without a model, it lives in the data actions namespace: its root, exported as `collections/data_actions/{slug}.yaml`, or a data actions collection, never a regular collection or a data app's. There are two types, and the map named like the `type` holds the definition:
 
-- `http_action` defines its own request: typed parameters, the secrets and env values it reads, the request it sends, and how it reads the response.
-- `http_action_provider` configures a **template** that Metabase ships (such as `slack/post_message`): the values of the template's config, the instance secret and env value each of the template's slots reads, how it narrows the template's parameters, and its timeout and identity overrides. The template is resolved when the action runs, so a fix to a template reaches the actions that use it. A template id that this Metabase doesn't know still imports, and the action is reported as broken.
+- `http_action` defines its own request: typed parameters, the secrets and variables it reads, the request it sends, and how it reads the response.
+- `http_action_provider` configures a **template** that Metabase ships (such as `slack/post_message`): the values of the template's config, the instance secret and variable each of the template's slots reads, how it narrows the template's parameters, and its timeout and identity overrides. The template is resolved when the action runs, so a fix to a template reaches the actions that use it. A template id that this Metabase doesn't know still imports, and the action is reported as broken.
 
 Its `name` starts with a letter and holds only letters, digits and underscores, since a data app's generated types use it as a key, and Metabase refuses a name that another HTTP action has, ignoring case. Its file is that name in lower case (`requestDiscount` is `requestdiscount.yaml`). The file holds `name`, `description`, `entity_id`, `collection_id` in a folder, `type`, the definition map and `serdes/meta`, and none of `query`, `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`, which Metabase refuses.
 
 A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
 
-Secrets and env values are instance configuration. An HTTP action names them and never holds their values, so a file carries no credential.
+Secrets and variables are instance configuration. An HTTP action names them and never holds their values, so a file carries no credential.
 
 ### Schema
 
@@ -2404,7 +2404,7 @@ Secrets and env values are instance configuration. An HTTP action names them and
 |-------|------|----------|-------------|
 | `parameters` | array | No | Typed inputs, checked on the server before the call. Each has a `slug` (a letter, then letters, digits and underscores) and a `type`: `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `enum` or `list`. Optional fields: `name`, `description`, `required`, `default`, and `hidden` (not shown to the caller and fixed to its `default`, which it needs). `min` and `max` apply to `integer` and `number`, `max_length` to `string` (a string without one is capped at 65536 characters), and `values` (at least one) is required for `enum`. `date` and `datetime` values are ISO 8601 strings. A `list` takes `items` (required), a map with the item `type` (`string`, `integer`, `number`, `date`, `datetime` or `enum`, never `boolean` or `list`) and that type's limits (`max_length`, `min`, `max` or `values`); `min_items` and `max_items` (integers from 0 to 1000) bound its length, and without `max_items` a list holds at most 100 items. Its `default` is an array of strings and numbers. A list in a whole JSON value is an array; in a whole query or form value it repeats the key, once per item; inside other text its items are joined with commas. Metabase checks what the schema can't: slugs are unique and every `{{params.*}}` names one, `min_items` is at most `max_items` (or 100 without it), and each `default` is within its parameter's limits (a list's items against the item type) |
 | `secrets` | array | No | Names of the instance secrets the request reads as `{{secrets.<name>}}`. Every placeholder must be listed |
-| `env` | array | No | Names of the instance env values the request reads as `{{env.<name>}}`. Every placeholder must be listed |
+| `variables` | array | No | Names of the instance variables the request reads as `{{variables.<name>}}`. Every placeholder must be listed. Not to be confused with a `graphql` body's own `variables` |
 | `request` | map | Yes | The request to send |
 | `response` | map | No | How the response is read |
 
@@ -2413,16 +2413,16 @@ Secrets and env values are instance configuration. An HTTP action names them and
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `method` | string | Yes | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. A `GET` has no body |
-| `url` | string | Yes | A template. Its scheme and host must be literal or come from `{{env.*}}` |
+| `url` | string | Yes | A template. Its scheme and host must be literal or come from `{{variables.*}}` |
 | `headers` | map | No | Header name, an HTTP token (RFC 9110: no spaces, colons or line breaks), to a template that holds no line break. Metabase refuses two names that are equal ignoring case |
 | `query` | map | No | Query parameter name to template, appended to any query in `url`. A list value repeats the key, and an optional value that is missing drops it. Metabase refuses a name that the query in `url` already has |
-| `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
+| `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map of GraphQL variables, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
 | `timeout_ms` | integer | No | 1 to 30000, default 10000 |
 | `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header |
 
-Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `env.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id`, `action.entity_id`, and, in a template only, `config.*`. A value is rendered once and never parsed again.
+Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `variables.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id`, `action.entity_id`, and, in a template only, `config.*`. A value is rendered once and never parsed again.
 
-Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\` is one backslash, and an odd last `\` makes the pair literal text, so `\{{` is the text `{{` and `\\{{params.n}}` is a backslash followed by the value. Backslashes anywhere else stay as written. A lone `}}` or `]]` is text without an escape. An unescaped lone `{{` or `[[` is refused. In YAML, plain, single-quoted and block (`|`) scalars keep the backslash (`text: 'Use \{{name}} as is'`); a double-quoted scalar needs `\\{{`. JSON is `"\\{{"`. A `graphql` `query` is not template text, so nothing in it is escaped, but text in it that names a placeholder of a known namespace (`{{params.x}}`) is refused: pass values as `$name` through `variables`. Only Metabase reads the escapes, checks that a `query` is valid GraphQL that names no placeholder, and applies the GraphQL defaults below.
+Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\` is one backslash, and an odd last `\` makes the pair literal text, so `\{{` is the text `{{` and `\\{{params.n}}` is a backslash followed by the value. Backslashes anywhere else stay as written. A lone `}}` or `]]` is text without an escape. An unescaped lone `{{` or `[[` is refused. In YAML, plain, single-quoted and block (`|`) scalars keep the backslash (`text: 'Use \{{name}} as is'`); a double-quoted scalar needs `\\{{`. JSON is `"\\{{"`. A `graphql` `query` is not template text, so nothing in it is escaped, but text in it that names a placeholder of a known namespace (`{{params.x}}`) is refused: pass values as `$name` through the body's `variables`. Only Metabase reads the escapes, checks that a `query` is valid GraphQL that names no placeholder, and applies the GraphQL defaults below.
 
 `response`:
 
@@ -2443,9 +2443,9 @@ A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards. A name of d
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `template` | string | Yes | The shipped template, as `provider/template` (e.g., `slack/post_message`) |
-| `config` | map | No | Value of each of the template's config entries (a string, number or boolean; it may hold `{{env.*}}`) |
+| `config` | map | No | Value of each of the template's config entries (a string, number or boolean; it may hold `{{variables.*}}`) |
 | `secrets` | map | No | Secret slot of the template's provider to the name of the instance secret it reads, instead of the slot's own name |
-| `env` | map | No | Env slot of the template's provider to the name of the instance env value it reads, instead of the slot's own name |
+| `variables` | map | No | Variable slot of the template's provider to the name of the instance variable it reads, instead of the slot's own name |
 | `parameters` | map | No | Narrows the template's parameters by slug: `name`, `description`, `required`, `hidden`, `default`, `min`, `max`, `max_length`, `values`, and for a `list` `min_items`, `max_items` and `items` (a map of `max_length`, `min`, `max` and `values`, with no `type`; a list's `default` is an array). An override may only narrow: raise `min`, `min_items`, lower `max`, `max_items`, `max_length`, keep fewer `values`, and for a `list` tighten the `items` limits the same way. It never changes a type, including the item type, makes a required parameter optional, or shows a hidden one or changes its `default`. Metabase checks all of this, against the template, and that `min_items` is at most `max_items` |
 | `timeout_ms` | integer | No | Overrides the template's timeout, 1 to 30000 |
 | `sign_identity` | boolean | No | Overrides the template's identity setting |
@@ -2487,10 +2487,10 @@ http_action:
     values: [low, normal, high]
     default: normal
   secrets: [crm_api_token]
-  env: [crm_base_url]
+  variables: [crm_base_url]
   request:
     method: POST
-    url: "{{env.crm_base_url}}/api/v2/deals/{{params.deal_id}}/discounts"
+    url: "{{variables.crm_base_url}}/api/v2/deals/{{params.deal_id}}/discounts"
     headers:
       Authorization: "Bearer {{secrets.crm_api_token}}"
       X-Idempotency-Key: "{{request.id}}"

@@ -21,10 +21,10 @@ http_action:
     values: [low, normal, high]
     default: normal
   secrets: [crm_api_token]
-  env: [crm_base_url]
+  variables: [crm_base_url]
   request:
     method: POST
-    url: "{{env.crm_base_url}}/api/v2/deals/{{params.deal_id}}/discounts"
+    url: "{{variables.crm_base_url}}/api/v2/deals/{{params.deal_id}}/discounts"
     headers:
       Authorization: "Bearer {{secrets.crm_api_token}}"
       X-Idempotency-Key: "{{request.id}}"
