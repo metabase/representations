@@ -3,6 +3,7 @@ description: Send a value of each parameter type to an echo endpoint, which answ
 entity_id: o727Wyi5yly-_i6LKk5HH
 type: http_action
 http_action:
+  service: cRmSeRvIcE0ExAmPlE0x1
   parameters:
   - slug: path_value
     type: string
@@ -20,10 +21,9 @@ http_action:
   - slug: tags
     type: list
     items: { type: string }
-  variables: [crm_base_url]
   request:
     method: POST
-    url: "{{variables.crm_base_url}}/echo/items/{{params.path_value}}"
+    path: "/echo/items/{{params.path_value}}"
     query:
       note: "{{params.note}}"
     body:

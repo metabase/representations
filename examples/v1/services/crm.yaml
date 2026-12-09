@@ -1,0 +1,20 @@
+name: CRM
+description: The CRM's REST API, called with an API token
+entity_id: cRmSeRvIcE0ExAmPlE0x1
+secrets:
+  - name: crm_api_token
+    description: An API token, from the CRM's admin settings
+    allowed_hosts: [https://crm.example.com]
+variables:
+  - name: crm_base_url
+    description: The CRM's root URL
+    default: https://crm.example.com
+request:
+  url: "{{variables.crm_base_url}}"
+  headers:
+    Authorization: "Bearer {{secrets.crm_api_token}}"
+  timeout_ms: 10000
+response:
+  error_message: error.message
+serdes/meta:
+  - model: HttpService

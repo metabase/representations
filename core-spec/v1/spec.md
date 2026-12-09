@@ -20,14 +20,15 @@ This specification covers user-created content entities. Database metadata entit
 8. [Collection](#collection)
 9. [Card](#card)
 10. [Action](#action)
-11. [Dashboard](#dashboard)
-12. [Document](#document)
-13. [Segment](#segment)
-14. [Measure](#measure)
-15. [Snippet](#snippet)
-16. [Transform](#transform)
-17. [Data App](#data-app)
-18. [Custom Viz Plugin](#custom-viz-plugin)
+11. [Service](#service)
+12. [Dashboard](#dashboard)
+13. [Document](#document)
+14. [Segment](#segment)
+15. [Measure](#measure)
+16. [Snippet](#snippet)
+17. [Transform](#transform)
+18. [Data App](#data-app)
+19. [Custom Viz Plugin](#custom-viz-plugin)
 
 ---
 
@@ -96,7 +97,7 @@ serdes/meta:
 
 **Important:** Metabase ignores directory structure when importing — all collection relationships are determined solely by each entity's `collection_id` field. The layout below is how Metabase represents user content when exporting; it mirrors the collection hierarchy on disk for readability, but only `collection_id` is authoritative.
 
-Metabase only checks for importable YAML files in these top-level directories: `actions/`, `collections/`, `databases/` (segments and measures, plus each Library-published table's metadata, which this spec doesn't cover), `python_libraries/` (also accepted as `python-libraries/`), `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import.
+Metabase only checks for importable YAML files in these top-level directories: `actions/`, `collections/`, `databases/` (segments and measures, plus each Library-published table's metadata, which this spec doesn't cover), `python_libraries/` (also accepted as `python-libraries/`), `services/`, `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import.
 
 Collections are organized by namespace. The `main` namespace holds regular content (cards, dashboards, etc.), `snippets` holds SQL snippet collections, `transforms` holds transform entities, `data_actions` holds the `data-actions` namespace, its root and collections of query and HTTP actions without a model (see Action), and `data_apps` holds the `data-apps` namespace, the collections of data apps (see Data App). Subcollections must set `parent_id` to the entity_id of their parent collection. All entity types within a collection are stored flat in the same folder — there are no `cards/`, `dashboards/` subdirectories.
 
@@ -163,6 +164,8 @@ export-root/
 │               └── measures/
 │                   └── {slug}.yaml
 ├── python_libraries/
+│   └── {slug}.yaml
+├── services/                               # HTTP services that HTTP actions call (see Service)
 │   └── {slug}.yaml
 └── transforms/                             # Transform jobs and tags
     ├── transform_jobs/
@@ -2360,16 +2363,13 @@ An action writes to a database or, as an HTTP action, calls an external HTTP API
 
 An action is exported with its collection, like a card, under that collection's namespace folder (`collections/main/…`, `collections/data_actions/…`, `collections/data_apps/…`); the data actions root is `collections/data_actions/{slug}.yaml`. Older exports kept them under a top-level `actions/` directory, which import still reads. Exactly one of the nested `implicit` and `query` arrays holds the action's definition, the one its `type` names; the other is empty. An HTTP action has neither.
 
-An **HTTP action** calls an external HTTP API on behalf of a data app's user. Like a query action without a model, it lives in the data actions namespace: its root, exported as `collections/data_actions/{slug}.yaml`, or a data actions collection, never a regular collection or a data app's. There are two types, and the map named like the `type` holds the definition:
-
-- `http_action` defines its own request: typed parameters, the secrets and variables it reads, the request it sends, and how it reads the response.
-- `http_action_provider` configures a **template** that Metabase ships (such as `slack/post_message`): the values of the template's config, the instance secret and variable each of the template's slots reads, how it narrows the template's parameters, and its timeout and identity overrides. The template is resolved when the action runs, so a fix to a template reaches the actions that use it. A template id that this Metabase doesn't know still imports, and the action is reported as broken.
+An **HTTP action** (`type: http_action`) calls an external HTTP API on behalf of a data app's user. Like a query action without a model, it lives in the data actions namespace: its root, exported as `collections/data_actions/{slug}.yaml`, or a data actions collection, never a regular collection or a data app's. Its `http_action` map names the **service** it calls (see [Service](#service)) by entity id and adds the specifics of its call: typed parameters, the method, the path after the service's URL, headers, query and body, and how it reads the response where it differs from its service. The two are merged when the action runs, so a change to a service reaches every action of it. A service that this Metabase doesn't have still lets the action import, and the action is reported as broken until the service comes.
 
 Its `name` starts with a letter and holds only letters, digits and underscores, since a data app's generated types use it as a key, and Metabase refuses a name that another HTTP action has, ignoring case. Its file is that name in lower case (`requestDiscount` is `requestdiscount.yaml`). The file holds `name`, `description`, `entity_id`, `collection_id` in a folder, `type`, the definition map and `serdes/meta`, and none of `query`, `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`, which Metabase refuses.
 
 A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
 
-Secrets and variables are instance configuration. An HTTP action names them and never holds their values, so a file carries no credential.
+Secrets and variables belong to a service and are instance configuration: an HTTP action's `{{secrets.*}}` and `{{variables.*}}` placeholders name those of its service, and no file holds their values, so a file carries no credential.
 
 ### Schema
 
@@ -2377,14 +2377,13 @@ Secrets and variables are instance configuration. An HTTP action names them and 
 |-------|------|----------|-------------|
 | `name` | string | Yes | Action name |
 | `entity_id` | string | Yes | NanoID identifier |
-| `type` | string | Yes | `"query"`, `"implicit"`, `"http_action"` or `"http_action_provider"` |
+| `type` | string | Yes | `"query"`, `"implicit"` or `"http_action"` |
 | `serdes/meta` | array | Yes | Identity path with `model: Action` |
 | `collection_id` | string | No | Collection FK (entity_id); `null`/omitted for the data actions root. An action without a model goes only in the data actions root, a data actions collection, or a data app's collection; an action with a model is always in its model's collection. An HTTP action goes only in the data actions root or a data actions collection |
 | `model_id` | string | No | **Deprecated.** Card FK (entity_id) of the model the action is attached to. Omit it, or leave it `null`; an implicit action without one names its table instead |
 | `query` | array | No | `[{database_id, dataset_query}]` when `type` is `query`, otherwise `[]`. `database_id` is a Database FK that Metabase derives from `dataset_query` on import, so omit it when authoring; `dataset_query` is a [Native Query](#native-query) whose template tags the parameters target |
 | `implicit` | array | No | `[{kind, table_id}]` when `type` is `implicit`, otherwise `[]`. `kind`: `row/create`, `row/update`, `row/delete`, `bulk/create`, `bulk/update`, `bulk/delete`. `table_id` is a Table FK `[database, schema, table]`, required without a `model_id`, omitted or `null` with one; the table must have exactly one primary key, and be published to the Library for an action in a data app's collection; a table missing on import is created as a stub |
 | `http_action` | map | When `type` is `http_action` | The definition of an HTTP action (see [HTTP actions](#http-actions)) |
-| `http_action_provider` | map | When `type` is `http_action_provider` | The definition of an HTTP action that uses a template (see [HTTP actions](#http-actions)) |
 | `parameters` | array | No | The action's inputs (an HTTP action has none: Metabase computes them from its definition): `id`, `type`, and for a query action a `target` on one of its template tags (see [Parameter Targets](#parameter-targets)), plus optional `name`, `slug`, `required`. An implicit action's parameters are computed from its table's fields (without sensitive and retired ones) or its model's, so they are stored empty `[]` |
 | `parameter_mappings` | array | No | Unused, usually empty `[]` |
 | `visualization_settings` | map | No | The action's form (see below) |
@@ -2402,29 +2401,28 @@ Secrets and variables are instance configuration. An HTTP action names them and 
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| `service` | string | Yes | The entity id of the service the action calls (see [Service](#service)) |
 | `parameters` | array | No | Typed inputs, checked on the server before the call. Each has a `slug` (a letter, then letters, digits and underscores) and a `type`: `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `enum` or `list`. Optional fields: `name`, `description`, `required`, `default`, and `hidden` (not shown to the caller and fixed to its `default`, which it needs). `min` and `max` apply to `integer` and `number`, `max_length` to `string` (a string without one is capped at 65536 characters), and `values` (at least one) is required for `enum`. `date` and `datetime` values are ISO 8601 strings. A `list` takes `items` (required), a map with the item `type` (`string`, `integer`, `number`, `date`, `datetime` or `enum`, never `boolean` or `list`) and that type's limits (`max_length`, `min`, `max` or `values`); `min_items` and `max_items` (integers from 0 to 1000) bound its length, and without `max_items` a list holds at most 100 items. Its `default` is an array of strings and numbers. A list in a whole JSON value is an array; in a whole query or form value it repeats the key, once per item; inside other text its items are joined with commas. Metabase checks what the schema can't: slugs are unique and every `{{params.*}}` names one, `min_items` is at most `max_items` (or 100 without it), and each `default` is within its parameter's limits (a list's items against the item type) |
-| `secrets` | array | No | Names of the instance secrets the request reads as `{{secrets.<name>}}`. Every placeholder must be listed |
-| `variables` | array | No | Names of the instance variables the request reads as `{{variables.<name>}}`. Every placeholder must be listed. Not to be confused with a `graphql` body's own `variables` |
-| `request` | map | Yes | The request to send |
-| `response` | map | No | How the response is read |
+| `request` | map | Yes | What the action adds to its service's request |
+| `response` | map | No | How the response is read, where it differs from the service's |
 
 `request`:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `method` | string | Yes | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. A `GET` has no body |
-| `url` | string | Yes | A template. Its scheme and host must be literal or come from `{{variables.*}}` |
-| `headers` | map | No | Header name, an HTTP token (RFC 9110: no spaces, colons or line breaks), to a template that holds no line break. Metabase refuses two names that are equal ignoring case |
-| `query` | map | No | Query parameter name to template, appended to any query in `url`. A list value repeats the key, and an optional value that is missing drops it. Metabase refuses a name that the query in `url` already has |
+| `path` | string | No | A template appended to the service's `url`: empty (the default), or a `/` and more but not `//`, with no query or fragment, so that an action can't send its service's secrets to another host |
+| `headers` | map | No | Header name, an HTTP token (RFC 9110: no spaces, colons or line breaks), to a template that holds no line break, added to the service's headers. A name equal to one of the service's, ignoring case, replaces it. Metabase refuses two names that are equal ignoring case |
+| `query` | map | No | Query parameter name to template; a service's URL has no query. A list value repeats the key, and an optional value that is missing drops it |
 | `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map of GraphQL variables, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
-| `timeout_ms` | integer | No | 1 to 30000, default 10000 |
-| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header |
+| `timeout_ms` | integer | No | 1 to 30000; replaces the service's, which defaults to 10000 |
+| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header; replaces the service's |
 
-Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `variables.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id`, `action.entity_id`, and, in a template only, `config.*`. A value is rendered once and never parsed again.
+Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `variables.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id` and `action.entity_id`. `secrets.*` and `variables.*` name those of the action's service. A value is rendered once and never parsed again.
 
 Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\` is one backslash, and an odd last `\` makes the pair literal text, so `\{{` is the text `{{` and `\\{{params.n}}` is a backslash followed by the value. Backslashes anywhere else stay as written. A lone `}}` or `]]` is text without an escape. An unescaped lone `{{` or `[[` is refused. In YAML, plain, single-quoted and block (`|`) scalars keep the backslash (`text: 'Use \{{name}} as is'`); a double-quoted scalar needs `\\{{`. JSON is `"\\{{"`. A `graphql` `query` is not template text, so nothing in it is escaped, but text in it that names a placeholder of a known namespace (`{{params.x}}`) is refused: pass values as `$name` through the body's `variables`. Only Metabase reads the escapes, checks that a `query` is valid GraphQL that names no placeholder, and applies the GraphQL defaults below.
 
-`response`:
+`response`, whose keys each replace the service's key of the same name, but `cache`:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -2432,24 +2430,11 @@ Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\
 | `error_message` | string | No | Path of the error message in an error body |
 | `failure_when` | array | No | Conditions that make a response with a success status a failure; any match fails it. Each is `{path}` (matches a value that isn't missing, null, `false`, `""`, `[]` or `{}`), `{path, equals}` (matches a value that equals `equals` as JSON; `equals` can't be null) or `{path, absent: true}` (matches a path that finds nothing or a null). `equals` and `absent` can't both be set. An action without it that sends a `graphql` body uses `[{path: errors}]`, and without `error_message` uses `errors[0].message`; an action's own list replaces the default, and `[]` means no conditions |
 | `result` | map | No | The only fields that reach the caller, by name. A value is a type (`string`, `integer`, `number`, `boolean`, `json`), which reads the top-level field of that name, or `{type, path}`, or `{type: enum, values, path}` |
-| `cache` | map | No | `{ttl_seconds}`, an integer from 1 to 3600: how long the `result` of a success may be reused. Nothing is kept without it, and a failure is never kept |
+| `cache` | `false` or map | No | Narrows the service's cache, which applies to the action when it doesn't set one: `false` keeps no result, and `{ttl_seconds}`, an integer from 1 to 3600, lowers the service's TTL. A failure is never kept |
 
-The schema can't check three rules of `cache`, which Metabase refuses when the action is saved: a `{{request.id}}` anywhere in the request (every run's key differs, so nothing could be reused), a cache on a write (a GraphQL `mutation` or `subscription`; the schema refuses `PUT`, `PATCH` and `DELETE`, since a reuse would skip a write), and, on a template action, a `ttl_seconds` higher than the template's (an equal one is allowed). An action made from a template can't set `failure_when`, or anything else in `response`.
+The schema can't check the rules of `cache` that need the service, which Metabase checks when the action is saved: a `ttl_seconds` on an action of a service that doesn't cache, or one higher than the service's (an equal one is allowed), and, for an action that keeps a result, a `{{request.id}}` anywhere in the merged request (every run's key differs, so nothing could be reused) or a write: a GraphQL `mutation` or `subscription`, or `PUT`, `PATCH` and `DELETE`, which the schema refuses with a TTL. So an action that writes to a service that caches sets `cache: false`. A service changed later never makes its actions invalid: a TTL above the service's new one uses the service's, and a service that stops caching gives its actions no cache.
 
 A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards. A name of digits only needs brackets: `errors[0]`, not `errors.0`.
-
-**`http_action_provider`** map:
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `template` | string | Yes | The shipped template, as `provider/template` (e.g., `slack/post_message`) |
-| `config` | map | No | Value of each of the template's config entries (a string, number or boolean; it may hold `{{variables.*}}`) |
-| `secrets` | map | No | Secret slot of the template's provider to the name of the instance secret it reads, instead of the slot's own name |
-| `variables` | map | No | Variable slot of the template's provider to the name of the instance variable it reads, instead of the slot's own name |
-| `parameters` | map | No | Narrows the template's parameters by slug: `name`, `description`, `required`, `hidden`, `default`, `min`, `max`, `max_length`, `values`, and for a `list` `min_items`, `max_items` and `items` (a map of `max_length`, `min`, `max` and `values`, with no `type`; a list's `default` is an array). An override may only narrow: raise `min`, `min_items`, lower `max`, `max_items`, `max_length`, keep fewer `values`, and for a `list` tighten the `items` limits the same way. It never changes a type, including the item type, makes a required parameter optional, or shows a hidden one or changes its `default`. Metabase checks all of this, against the template, and that `min_items` is at most `max_items` |
-| `timeout_ms` | integer | No | Overrides the template's timeout, 1 to 30000 |
-| `sign_identity` | boolean | No | Overrides the template's identity setting |
-| `cache` | `false` or map | No | `false` keeps no result of the template's; `{ttl_seconds}` lowers the template's TTL (Metabase refuses a higher one) |
 
 **A data actions folder** (`collections/data_actions/crm.yaml`):
 
@@ -2461,7 +2446,7 @@ serdes/meta:
 - model: Collection
 ```
 
-**HTTP action in that folder** (`collections/data_actions/crm/requestdiscount.yaml`):
+**HTTP action in that folder** (`collections/data_actions/crm/requestdiscount.yaml`), an action of the service `services/crm.yaml` (see [Service](#service)):
 
 ```yaml
 name: requestDiscount
@@ -2470,6 +2455,7 @@ entity_id: 2cfpNUk0Pb5sItOz4jVAg
 collection_id: cRmAcTiOnS0ExAmPlE0x1
 type: http_action
 http_action:
+  service: cRmSeRvIcE0ExAmPlE0x1
   parameters:
   - slug: deal_id
     type: integer
@@ -2486,13 +2472,10 @@ http_action:
     type: enum
     values: [low, normal, high]
     default: normal
-  secrets: [crm_api_token]
-  variables: [crm_base_url]
   request:
     method: POST
-    url: "{{variables.crm_base_url}}/api/v2/deals/{{params.deal_id}}/discounts"
+    path: "/api/v2/deals/{{params.deal_id}}/discounts"
     headers:
-      Authorization: "Bearer {{secrets.crm_api_token}}"
       X-Idempotency-Key: "{{request.id}}"
     query:
       source: metabase
@@ -2507,7 +2490,6 @@ http_action:
     sign_identity: true
   response:
     success_status: [201]
-    error_message: error.message
     result:
       request_id: { path: id, type: string }
       status: { type: enum, values: [approved, pending_approval] }
@@ -2516,25 +2498,34 @@ serdes/meta:
 - model: Action
 ```
 
-**HTTP action that reads GraphQL** (`collections/data_actions/listprojects.yaml`): a `graphql` body, the default failure condition listed out, and a cache of a minute. See also `collections/data_actions/crm/getdeal.yaml` for a cached `GET`, and `collections/data_actions/echotypes.yaml` for every parameter type.
+**HTTP action that reads GraphQL** (`collections/data_actions/listprojects.yaml`), of the Linear service that Metabase ships: a `graphql` body, the default failure condition listed out, and a cache of a minute, lower than the service's five. See also `collections/data_actions/crm/getdeal.yaml` for a cached `GET`, and `collections/data_actions/echotypes.yaml` for every parameter type.
 
-**HTTP action that uses a template** (`collections/data_actions/posttoslack.yaml`, at the data actions root). The template, which Metabase ships and which isn't part of the representation, fails on Slack's `200 {ok: false, error}` with `response: {error_message: error, failure_when: [{path: ok, equals: false}]}`:
+**HTTP action of a service that Metabase ships** (`collections/data_actions/posttoslack.yaml`, at the data actions root): it names the Slack service by its fixed entity id, and the service sends the bot token and fails on Slack's `200 {ok: false, error}`:
 
 ```yaml
 name: postToSlack
 description: Post a message to the support channel
 entity_id: sLaCkPoStMeSsAgE0ExA1
-type: http_action_provider
-http_action_provider:
-  template: slack/post_message
-  config:
-    channel: C0123456789
-  secrets:
-    slack_bot_token: slack_bot_token_support
+type: http_action
+http_action:
+  service: IV7OKnQHmFV6Q2_ugBPA_
   parameters:
-    text: { max_length: 500 }
-    thread_ts: { hidden: true, default: "" }
-  timeout_ms: 8000
+  - slug: text
+    type: string
+    required: true
+    max_length: 500
+  request:
+    method: POST
+    path: /chat.postMessage
+    body:
+      type: json
+      content:
+        channel: C0123456789
+        text: "{{params.text}}"
+    timeout_ms: 8000
+  response:
+    result:
+      ts: string
 serdes/meta:
 - model: Action
 ```
@@ -2651,6 +2642,69 @@ visualization_settings:
       defaultValue: 1
 serdes/meta:
 - model: Action
+```
+
+---
+
+## Service
+
+A service holds the setup that every HTTP action of one backend shares: where it is, how it authenticates, how long a call may take, whether it sends the user's identity, and how its actions read the response. Each HTTP action names one service by entity id and adds the specifics of its call (see [HTTP actions](#http-actions)). A service is exported as `services/{slug}.yaml` at the root of the export, outside any collection. Metabase ships services of its own, such as Slack and Linear, with fixed entity ids, which an action names like any other: they are never exported, and Metabase refuses to import a file with the entity id of one.
+
+A service's secrets and variables are set on each Metabase instance and never written to a file: a secret's value can't be read back and is sent only to the origins it allows, and a variable's value can, its service's `default` being used while it isn't set. Every `{{secrets.<name>}}` and `{{variables.<name>}}` in the service or its actions names a secret or variable of the service, listed or not: the `secrets` and `variables` lists only give some of them details. Removing an entry removes only its details.
+
+### Schema
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | Yes | Service name, 1 to 254 characters. Metabase refuses a name that another service has, ignoring case |
+| `entity_id` | string | Yes | NanoID identifier |
+| `serdes/meta` | array | Yes | Identity path with `model: HttpService` |
+| `description` | string | No | Description |
+| `icon` | string | No | The icon of a service that Metabase ships; a custom service shows a generic one |
+| `secrets` | array | No | Details of some of its secrets, each once: `name` (required; a letter, then letters, digits and underscores), `description`, and `allowed_hosts`, the origins (`scheme://host[:port]`, http or https, at least one) that the form setting the secret starts with |
+| `variables` | array | No | Details of some of its variables, each once: `name` (required), `description`, and `default`, the text its actions use while the instance hasn't set a value |
+| `request` | map | Yes | The part of the request that every action of the service sends |
+| `response` | map | No | How its actions read the response, unless they say otherwise |
+| `creator_id` | string | No | User FK (email). A service's file omits it: git records who wrote it, and an import ignores it |
+
+`request`:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `url` | string | Yes | The root of the URL, a template that each action's `path` follows. Its scheme and host must be literal or come from `{{variables.*}}`, and it has no query or fragment: actions add them |
+| `headers` | map | No | Header name, an HTTP token, to a template that holds no line break, sent by every action. An action's header of the same name, ignoring case, replaces it |
+| `timeout_ms` | integer | No | 1 to 30000, default 10000 |
+| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header |
+
+A service's templates use the placeholders of an action's but `params.*`, which only an action has: Metabase refuses a `{{params.*}}` in a service.
+
+`response` has the keys of an action's `response` (`success_status`, `error_message`, `failure_when` and `result`), each the default of the actions that don't set it, and `cache`, `{ttl_seconds}` from 1 to 3600, which lets its actions keep a result: an action can lower the TTL or turn it off, never raise it, and a service without a `cache` gives its actions none. Metabase refuses a service that caches and uses `{{request.id}}`.
+
+### Example
+
+`services/crm.yaml`, the service of the CRM actions in [HTTP actions](#http-actions):
+
+```yaml
+name: CRM
+description: The CRM's REST API, called with an API token
+entity_id: cRmSeRvIcE0ExAmPlE0x1
+secrets:
+  - name: crm_api_token
+    description: An API token, from the CRM's admin settings
+    allowed_hosts: [https://crm.example.com]
+variables:
+  - name: crm_base_url
+    description: The CRM's root URL
+    default: https://crm.example.com
+request:
+  url: "{{variables.crm_base_url}}"
+  headers:
+    Authorization: "Bearer {{secrets.crm_api_token}}"
+  timeout_ms: 10000
+response:
+  error_message: error.message
+serdes/meta:
+  - model: HttpService
 ```
 
 ---

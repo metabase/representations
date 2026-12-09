@@ -4,6 +4,7 @@ entity_id: 2cfpNUk0Pb5sItOz4jVAg
 collection_id: cRmAcTiOnS0ExAmPlE0x1
 type: http_action
 http_action:
+  service: cRmSeRvIcE0ExAmPlE0x1
   parameters:
   - slug: deal_id
     type: integer
@@ -20,13 +21,10 @@ http_action:
     type: enum
     values: [low, normal, high]
     default: normal
-  secrets: [crm_api_token]
-  variables: [crm_base_url]
   request:
     method: POST
-    url: "{{variables.crm_base_url}}/api/v2/deals/{{params.deal_id}}/discounts"
+    path: "/api/v2/deals/{{params.deal_id}}/discounts"
     headers:
-      Authorization: "Bearer {{secrets.crm_api_token}}"
       X-Idempotency-Key: "{{request.id}}"
     query:
       source: metabase
@@ -41,7 +39,6 @@ http_action:
     sign_identity: true
   response:
     success_status: [201]
-    error_message: error.message
     result:
       request_id: { path: id, type: string }
       status: { type: enum, values: [approved, pending_approval] }

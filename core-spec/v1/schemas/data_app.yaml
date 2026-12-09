@@ -60,8 +60,7 @@ properties:
   allowed_actions:
     type: array
     description: >
-      Entity ids of the HTTP actions (`http_action` or `http_action_provider`)
-      the app may call, each once. An id need not name an action of the
+      Entity ids of the HTTP actions the app may call, each once. An id need not name an action of the
       instance. The export writes them sorted in byte order.
     uniqueItems: true
     items:

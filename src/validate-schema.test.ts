@@ -389,14 +389,10 @@ describe("validateSchema", () => {
           "a query action with an HTTP action's definition",
           {
             ...example("apply_discount.yaml"),
-            http_action: { request: { method: "GET", url: "http://x" } },
-          },
-        ],
-        [
-          "an implicit action with a template action's definition",
-          {
-            ...example("create_order.yaml"),
-            http_action_provider: { template: "slack/post_message" },
+            http_action: {
+              service: "cRmSeRvIcE0ExAmPlE0x1",
+              request: { method: "GET" },
+            },
           },
         ],
       ])("rejects an action with %s", (_, action) => {
@@ -423,6 +419,8 @@ describe("validateSchema", () => {
 
     describe("HTTP actions", () => {
       type Action = Record<string, unknown>;
+
+      const CRM = "cRmSeRvIcE0ExAmPlE0x1";
 
       const example = (file: string): Action =>
         yaml.load(
@@ -453,13 +451,16 @@ describe("validateSchema", () => {
         ...keys,
       });
 
-      const withResponse = (response: Action): Action => {
+      const withDefinition = (definition: Action): Action => {
         const action = example("crm/requestdiscount.yaml");
         return {
           ...action,
-          http_action: { ...(action.http_action as Action), response },
+          http_action: { ...(action.http_action as Action), ...definition },
         };
       };
+
+      const withResponse = (response: Action): Action =>
+        withDefinition({ response });
 
       const withRequest = (request: Action, response = {}): Action => {
         const action = example("whoami.yaml");
@@ -471,23 +472,11 @@ describe("validateSchema", () => {
 
       const withParameters = (parameters: Action[]): Action => ({
         ...example("whoami.yaml"),
-        http_action: {
-          parameters,
-          request: { method: "GET", url: "http://x" },
-        },
-      });
-
-      const withTemplate = (definition: Action): Action => ({
-        ...example("posttoslack.yaml"),
-        http_action_provider: { template: "slack/post_message", ...definition },
+        http_action: { service: CRM, parameters, request: { method: "GET" } },
       });
 
       const graphql = (body: Action) =>
-        withRequest({
-          method: "POST",
-          url: "http://x",
-          body: { type: "graphql", ...body },
-        });
+        withRequest({ method: "POST", body: { type: "graphql", ...body } });
 
       it.each([
         ["a null collection", withKeys({ collection_id: null })],
@@ -499,6 +488,20 @@ describe("validateSchema", () => {
             public_uuid: null,
             parameter_mappings: null,
             visualization_settings: null,
+          }),
+        ],
+        ["no path", withRequest({ method: "GET" })],
+        ["an empty path", withRequest({ method: "GET", path: "" })],
+        [
+          "a path with placeholders",
+          withRequest({ method: "GET", path: "/deals/{{params.id}}/@x" }),
+        ],
+        [
+          "its own timeout and identity",
+          withRequest({
+            method: "GET",
+            timeout_ms: 30000,
+            sign_identity: false,
           }),
         ],
         [
@@ -517,13 +520,15 @@ describe("validateSchema", () => {
         ],
         ["a cache", withResponse({ cache: { ttl_seconds: 3600 } })],
         ["the lowest cache", withResponse({ cache: { ttl_seconds: 1 } })],
+        ["cache: false", withResponse({ cache: false })],
         [
           "a cache on a POST",
-          withRequest(
-            { method: "POST", url: "http://x" },
-            { cache: { ttl_seconds: 60 } },
-          ),
+          withRequest({ method: "POST" }, { cache: { ttl_seconds: 60 } }),
         ],
+        ...["PUT", "PATCH", "DELETE"].map((method): [string, Action] => [
+          `cache: false on ${method}`,
+          withRequest({ method }, { cache: false }),
+        ]),
         ["an empty failure_when", withResponse({ failure_when: [] })],
         [
           "every kind of failure condition",
@@ -548,11 +553,7 @@ describe("validateSchema", () => {
         ],
         [
           "a GET with a none body",
-          withRequest({
-            method: "GET",
-            url: "http://x",
-            body: { type: "none" },
-          }),
+          withRequest({ method: "GET", body: { type: "none" } }),
         ],
         [
           "list parameters with limits and an array default",
@@ -574,24 +575,6 @@ describe("validateSchema", () => {
             { slug: "d", type: "list", items: { type: "datetime" } },
           ]),
         ],
-        [
-          "a template list override",
-          withTemplate({
-            parameters: {
-              ids: {
-                min_items: 1,
-                max_items: 5,
-                items: { max_length: 3, min: 1, max: 2, values: ["a"] },
-                default: ["a"],
-              },
-            },
-          }),
-        ],
-        ["a template with cache: false", withTemplate({ cache: false })],
-        [
-          "a template with a lower cache",
-          withTemplate({ cache: { ttl_seconds: 30 } }),
-        ],
       ])("accepts an HTTP action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(0);
       });
@@ -611,33 +594,52 @@ describe("validateSchema", () => {
           "a public link",
           withKeys({ public_uuid: "1d4e9fdf-49ae-4fbe-ae27-05e7c6a5cfe8" }),
         ],
-        [
-          "the other type's definition",
-          withKeys({
-            http_action_provider: { template: "slack/post_message" },
-          }),
-        ],
         ["a name with a space", withKeys({ name: "Request discount" })],
         ["a name that starts with a digit", withKeys({ name: "2fast" })],
+        [
+          "no service",
+          (() => {
+            const action = example("crm/requestdiscount.yaml");
+            return {
+              ...action,
+              http_action: without(action.http_action as Action, "service"),
+            };
+          })(),
+        ],
+        [
+          "a service that isn't an entity id",
+          withDefinition({ service: "crm" }),
+        ],
+        ["secrets of its own", withDefinition({ secrets: ["crm_api_token"] })],
+        [
+          "variables of its own",
+          withDefinition({ variables: ["crm_base_url"] }),
+        ],
+        [
+          "a url, which its service has",
+          withRequest({ method: "GET", url: "https://x.example" }),
+        ],
+        ["a path without a slash", withRequest({ method: "GET", path: "x" })],
+        [
+          "a path that names another host",
+          withRequest({ method: "GET", path: "//evil.example/x" }),
+        ],
+        ["a path with a query", withRequest({ method: "GET", path: "/x?a=1" })],
+        [
+          "a path with a fragment",
+          withRequest({ method: "GET", path: "/x#a" }),
+        ],
         [
           "a hidden parameter without a default",
           withParameters([{ slug: "a", type: "string", hidden: true }]),
         ],
         [
           "a header name that isn't an HTTP token",
-          withRequest({
-            method: "GET",
-            url: "http://x",
-            headers: { "X A": "a" },
-          }),
+          withRequest({ method: "GET", headers: { "X A": "a" } }),
         ],
         [
           "a header value with a line break",
-          withRequest({
-            method: "GET",
-            url: "http://x",
-            headers: { "X-A": "a\r\nX-B: b" },
-          }),
+          withRequest({ method: "GET", headers: { "X-A": "a\r\nX-B: b" } }),
         ],
         [
           "a list default with a boolean item",
@@ -649,10 +651,6 @@ describe("validateSchema", () => {
               default: [true],
             },
           ]),
-        ],
-        [
-          "a template list default with an object item",
-          withTemplate({ parameters: { ids: { default: [{}] } } }),
         ],
         [
           "a response path with a dotted index",
@@ -667,18 +665,19 @@ describe("validateSchema", () => {
           withResponse({ failure_when: [{ path: ".ok" }] }),
         ],
         [
-          "a template action without its http_action_provider key",
-          without(example("posttoslack.yaml"), "http_action_provider"),
-        ],
-        [
           "an http_action without its http_action key",
           without(example("crm/requestdiscount.yaml"), "http_action"),
         ],
-        ["a request without a url", withRequest({ method: "GET" })],
         [
-          "an unknown method",
-          withRequest({ method: "TRACE", url: "http://x" }),
+          "the removed http_action_provider type",
+          {
+            ...without(example("posttoslack.yaml"), "http_action"),
+            type: "http_action_provider",
+            http_action_provider: { template: "slack/post_message" },
+          },
         ],
+        ["no method", withRequest({ path: "/x" })],
+        ["an unknown method", withRequest({ method: "TRACE" })],
         [
           "a parameter of an unknown type",
           withParameters([{ slug: "a", type: "uuid" }]),
@@ -767,18 +766,9 @@ describe("validateSchema", () => {
           ]),
         ],
         [
-          "a list config entry in a template action",
-          withTemplate({ config: { ids: ["a"] } }),
+          "a timeout over 30 seconds",
+          withRequest({ method: "GET", timeout_ms: 30001 }),
         ],
-        [
-          "a list override items with a type",
-          withTemplate({ parameters: { ids: { items: { type: "string" } } } }),
-        ],
-        [
-          "a template that isn't provider/template",
-          withTemplate({ template: "post_message" }),
-        ],
-        ["a timeout over 30 seconds", withTemplate({ timeout_ms: 30001 })],
         ["a ttl_seconds of 0", withResponse({ cache: { ttl_seconds: 0 } })],
         [
           "a ttl_seconds of 3601",
@@ -794,19 +784,10 @@ describe("validateSchema", () => {
         ],
         ["an empty cache", withResponse({ cache: {} })],
         ["cache: true", withResponse({ cache: true })],
-        ["cache: false on an http_action", withResponse({ cache: false })],
         ...["PUT", "PATCH", "DELETE"].map((method): [string, Action] => [
           `a cache on ${method}`,
-          withRequest(
-            { method, url: "http://x" },
-            { cache: { ttl_seconds: 60 } },
-          ),
+          withRequest({ method }, { cache: { ttl_seconds: 60 } }),
         ]),
-        ["cache: true on a template", withTemplate({ cache: true })],
-        [
-          "a template cache over an hour",
-          withTemplate({ cache: { ttl_seconds: 3601 } }),
-        ],
         [
           "a failure_when that isn't a list",
           withResponse({ failure_when: { path: "ok" } }),
@@ -859,20 +840,173 @@ describe("validateSchema", () => {
           "a GET with a graphql body",
           withRequest({
             method: "GET",
-            url: "http://x",
             body: { type: "graphql", query: "{ a }" },
           }),
         ],
         [
           "a GET with a json body",
-          withRequest({
-            method: "GET",
-            url: "http://x",
-            body: { type: "json", content: {} },
-          }),
+          withRequest({ method: "GET", body: { type: "json", content: {} } }),
         ],
       ])("rejects an HTTP action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(1);
+      });
+    });
+
+    describe("services", () => {
+      type Service = Record<string, unknown>;
+
+      const example = (): Service =>
+        yaml.load(
+          readFileSync(join(EXAMPLES, "services", "crm.yaml"), "utf8"),
+        ) as Service; // The example service is a YAML map.
+
+      const validateService = (service: Service) => {
+        mkdirSync(join(workdir, "services"), { recursive: true });
+        writeFileSync(
+          join(workdir, "services", "service.yaml"),
+          yaml.dump(service),
+        );
+        return validateSchema({ folder: workdir });
+      };
+
+      const withRequest = (request: Service): Service => ({
+        ...example(),
+        request,
+      });
+
+      it("validates a service file as an HttpService", () => {
+        expect(validateService(example()).results).toEqual([
+          {
+            file: "services/service.yaml",
+            model: "HttpService",
+            status: "ok",
+            warnings: [],
+          },
+        ]);
+      });
+
+      it.each([
+        [
+          "only a name, an entity id and a URL",
+          {
+            name: "Echo",
+            entity_id: "eChOsErViCe0ExAmPlE01",
+            request: { url: "https://echo.example" },
+            "serdes/meta": [{ model: "HttpService" }],
+          },
+        ],
+        [
+          "null details",
+          {
+            ...example(),
+            description: null,
+            icon: null,
+            secrets: null,
+            variables: null,
+            response: null,
+          },
+        ],
+        [
+          "a secret without origins and a variable without a default",
+          {
+            ...example(),
+            secrets: [{ name: "a" }],
+            variables: [{ name: "b" }],
+          },
+        ],
+        [
+          "every key of a response",
+          {
+            ...example(),
+            response: {
+              success_status: [200, 201],
+              error_message: "errors[0].message",
+              failure_when: [{ path: "errors" }],
+              result: {
+                id: "string",
+                name: { path: "data.name", type: "string" },
+              },
+              cache: { ttl_seconds: 300 },
+            },
+          },
+        ],
+        [
+          "headers, a timeout and the identity",
+          withRequest({
+            url: "{{variables.crm_base_url}}/api",
+            headers: { "X-Key": "{{secrets.crm_api_token}}" },
+            timeout_ms: 5000,
+            sign_identity: true,
+          }),
+        ],
+      ])("accepts a service with %s", (_, service) => {
+        expect(validateService(service).failed).toBe(0);
+      });
+
+      it.each([
+        ["an unknown key", { ...example(), parameters: [] }],
+        ["no name", (({ name: _name, ...service }) => service)(example())],
+        ["an empty name", { ...example(), name: "" }],
+        [
+          "no request",
+          (({ request: _request, ...service }) => service)(example()),
+        ],
+        ["a request without a url", withRequest({ headers: {} })],
+        ["a blank url", withRequest({ url: " " })],
+        ["a url with a query", withRequest({ url: "https://x.example/?a=1" })],
+        ["a url with a fragment", withRequest({ url: "https://x.example/#a" })],
+        ["a method", withRequest({ url: "https://x.example", method: "GET" })],
+        ["a path", withRequest({ url: "https://x.example", path: "/x" })],
+        [
+          "a query",
+          withRequest({ url: "https://x.example", query: { a: "b" } }),
+        ],
+        [
+          "a body",
+          withRequest({ url: "https://x.example", body: { type: "none" } }),
+        ],
+        [
+          "a header value with a line break",
+          withRequest({ url: "https://x.example", headers: { "X-A": "a\nb" } }),
+        ],
+        [
+          "a secrets entry without a name",
+          { ...example(), secrets: [{ description: "A token" }] },
+        ],
+        [
+          "a secrets entry with a slot",
+          { ...example(), secrets: [{ name: "a", slot: "b" }] },
+        ],
+        [
+          "a secret name that isn't an identifier",
+          { ...example(), secrets: [{ name: "crm token" }] },
+        ],
+        [
+          "a secret origin with a path",
+          {
+            ...example(),
+            secrets: [{ name: "a", allowed_hosts: ["https://x.example/api"] }],
+          },
+        ],
+        [
+          "no secret origins",
+          { ...example(), secrets: [{ name: "a", allowed_hosts: [] }] },
+        ],
+        [
+          "a variable default that isn't text",
+          { ...example(), variables: [{ name: "a", default: 1 }] },
+        ],
+        [
+          "a variable with allowed origins",
+          {
+            ...example(),
+            variables: [{ name: "a", allowed_hosts: ["https://x.example"] }],
+          },
+        ],
+        ["cache: false", { ...example(), response: { cache: false } }],
+        ["an unknown response key", { ...example(), response: { retries: 3 } }],
+      ])("rejects a service with %s", (_, service) => {
+        expect(validateService(service).failed).toBe(1);
       });
     });
 

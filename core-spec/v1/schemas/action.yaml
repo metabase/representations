@@ -7,12 +7,12 @@ description: >
   `implicit` entry names, or, for an action of a model, the model card's table.
   Attaching any action to a model is deprecated. Exactly one of `implicit` and
   `query` holds the definition of either, the one its `type` names. An HTTP
-  action lives in the data-actions namespace, and the map named like its `type`
-  holds its definition: an `http_action` defines its own request, and an
-  `http_action_provider` configures a template that Metabase ships. Its `name`
-  is an identifier, and its file has no `query`, `implicit`, `parameters`,
-  `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`:
-  Metabase computes its parameters from its definition.
+  action lives in the data-actions namespace, and its `http_action` map holds
+  its definition: the service it calls and what it adds to the service's
+  request. Its `name` is an identifier, and its file has no `query`,
+  `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`,
+  `model_id` or `public_uuid`: Metabase computes its parameters from its
+  definition.
 type: object
 required:
   - name
@@ -28,13 +28,11 @@ properties:
   type:
     type: string
     description: >
-      Which of `implicit`, `query`, `http_action` or `http_action_provider`
-      defines the action
+      Which of `implicit`, `query` or `http_action` defines the action
     enum:
       - implicit
       - query
       - http_action
-      - http_action_provider
   collection_id:
     description: >
       Collection FK (entity_id); null for the root collection. An action with a
@@ -117,14 +115,11 @@ properties:
   http_action:
     description: The definition of an action of type `http_action`; omit it for any other type
     $ref: "#/$defs/http_action"
-  http_action_provider:
-    description: The definition of an action of type `http_action_provider`; omit it for any other type
-    $ref: "#/$defs/http_action_provider"
   parameters:
     type: array
     description: >
       The action's inputs. An HTTP action has none here: its typed parameters
-      are in its `http_action` map or its template. A query action maps each one to a template tag of
+      are in its `http_action` map. A query action maps each one to a template tag of
       its query; an implicit action's are computed from its table's fields
       (without sensitive and retired ones) or its model's, and stored empty.
     items:
@@ -234,11 +229,12 @@ allOf:
   - if: { properties: { type: { const: query } }, required: [type] }
     then: { required: [query], properties: { query: { type: array, minItems: 1 } } }
   - if: { properties: { type: { enum: [implicit, query] } }, required: [type] }
-    then: { properties: { http_action: false, http_action_provider: false } }
-  - if: { properties: { type: { enum: [http_action, http_action_provider] } }, required: [type] }
+    then: { properties: { http_action: false } }
+  - if: { properties: { type: { const: http_action } }, required: [type] }
     then:
+      required: [http_action]
       properties:
-        name: { $ref: "#/$defs/name" }
+        name: { $ref: "common/http.yaml#/$defs/name" }
         implicit: false
         query: false
         parameters: false
@@ -246,44 +242,14 @@ allOf:
         visualization_settings: { type: "null" }
         model_id: { type: "null" }
         public_uuid: { type: "null" }
-  - if: { properties: { type: { const: http_action } }, required: [type] }
-    then: { required: [http_action], properties: { http_action_provider: false } }
-  - if: { properties: { type: { const: http_action_provider } }, required: [type] }
-    then: { required: [http_action_provider], properties: { http_action: false } }
 additionalProperties: true
 $defs:
-  name:
-    type: string
-    description: >
-      An HTTP action's name, which a data app's generated types use as a key, a
-      parameter's slug, or the name of a secret or a variable
-    maxLength: 254
-    pattern: ^[A-Za-z][A-Za-z0-9_]*$
-  key:
-    type: string
-    description: A key of a map that names a parameter or a template's slot
-    pattern: ^[A-Za-z][A-Za-z0-9_]*$
-  response_path:
-    type: string
-    description: >
-      A path into a response body: `a.b`, `a[0]` or `a['x.y']`, with no filters
-      or wildcards. A name that is all digits needs brackets: `a[0]`, not `a.0`.
-    pattern: ^(?:\['(?:[^'\\]|\\.)*'\]|\[\d+\]|(?!\d+(?:[.\[\]']|$))[^.\[\]']+)(?:\['(?:[^'\\]|\\.)*'\]|\[\d+\]|\.(?!\d+(?:[.\[\]']|$))[^.\[\]']+)*$
-  timeout_ms:
-    type: integer
-    description: Request timeout in milliseconds (default 10000)
-    minimum: 1
-    maximum: 30000
-  string_map:
-    type: object
-    description: A map of name to template string
-    additionalProperties: { type: string }
   parameter:
     description: A typed parameter of an HTTP action, checked on the server before the call
     type: object
     required: [slug, type]
     properties:
-      slug: { $ref: "#/$defs/name" }
+      slug: { $ref: "common/http.yaml#/$defs/name" }
       type:
         enum: [string, integer, number, boolean, date, datetime, enum, list]
       name: { type: string }
@@ -324,7 +290,7 @@ $defs:
         then:
           required: [values]
           properties:
-            values: { $ref: "#/$defs/values" }
+            values: { $ref: "common/http.yaml#/$defs/values" }
             default: { type: string }
       - if: { properties: { type: { const: list } } }
         then:
@@ -335,10 +301,6 @@ $defs:
             max_items: { $ref: "#/$defs/item_count" }
             default: { $ref: "#/$defs/list_default" }
     unevaluatedProperties: false
-  values:
-    type: array
-    minItems: 1
-    items: { type: string }
   list_default:
     description: >
       The default of a list parameter: strings and numbers, which Metabase checks
@@ -376,7 +338,7 @@ $defs:
         then:
           required: [values]
           properties:
-            values: { $ref: "#/$defs/values" }
+            values: { $ref: "common/http.yaml#/$defs/values" }
     unevaluatedProperties: false
   body:
     description: >
@@ -398,7 +360,7 @@ $defs:
         additionalProperties: false
         properties:
           type: { const: form }
-          content: { $ref: "#/$defs/string_map" }
+          content: { $ref: "common/http.yaml#/$defs/string_map" }
       - type: object
         required: [type, content]
         additionalProperties: false
@@ -424,26 +386,32 @@ $defs:
           type: { const: none }
   request:
     description: >
-      The request an HTTP action sends. The `url`, header and query values, and
-      the strings of the body are templates with `{{namespace.name}}`
-      placeholders and `[[optional]]` blocks.
+      What an HTTP action adds to its service's request. The `path`, header
+      and query values, and the strings of the body are templates with
+      `{{namespace.name}}` placeholders and `[[optional]]` blocks.
     type: object
-    required: [method, url]
+    required: [method]
     additionalProperties: false
     properties:
       method: { enum: [GET, POST, PUT, PATCH, DELETE] }
-      url: { type: string, minLength: 1, pattern: \S }
+      path:
+        type: string
+        description: >
+          The part of the URL after the service's `url`: empty, or a `/` and
+          more but not `//`, with no query or fragment, so that it can't move
+          the request to another host
+        pattern: ^(?:/(?!/)[^?#]*)?$
       headers:
-        type: object
-        description: Header name, an HTTP token, to template, which can't hold a line break
-        propertyNames: { pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }
-        additionalProperties: { type: string, pattern: '^[^\r\n]*$' }
-      query: { $ref: "#/$defs/string_map" }
+        description: Added to the service's; a name equal to one of the service's, ignoring case, replaces it
+        $ref: "common/http.yaml#/$defs/headers"
+      query: { $ref: "common/http.yaml#/$defs/string_map" }
       body: { $ref: "#/$defs/body" }
-      timeout_ms: { $ref: "#/$defs/timeout_ms" }
+      timeout_ms:
+        description: Replaces the service's
+        $ref: "common/http.yaml#/$defs/timeout_ms"
       sign_identity:
-        type: boolean
-        description: Send the user's identity as a signed `X-Metabase-Identity` header
+        description: Replaces the service's
+        $ref: "common/http.yaml#/$defs/sign_identity"
     if: { properties: { method: { const: GET } }, required: [method] }
     then:
       properties:
@@ -451,99 +419,36 @@ $defs:
           type: object
           properties:
             type: { const: none }
-  result_field:
-    description: >
-      A field of the response's `result`: its type alone, which reads the
-      top-level field of the result field's name, or an object with the `type`
-      and the `path` to read it from. An `enum` has its `values`.
-    oneOf:
-      - enum: [string, integer, number, boolean, json]
-      - type: object
-        required: [type]
-        additionalProperties: false
-        properties:
-          type: { enum: [string, integer, number, boolean, json] }
-          path: { $ref: "#/$defs/response_path" }
-      - type: object
-        required: [type, values]
-        additionalProperties: false
-        properties:
-          type: { const: enum }
-          path: { $ref: "#/$defs/response_path" }
-          values: { $ref: "#/$defs/values" }
-  cache:
-    description: How long the `result` of a success may be reused, in seconds
-    type: object
-    required: [ttl_seconds]
-    additionalProperties: false
-    properties:
-      ttl_seconds: { type: integer, minimum: 1, maximum: 3600 }
-  failure_condition:
-    description: >
-      A condition that makes a response with a success status a failure:
-      `{path}` matches a value that isn't missing, null, `false`, `""`, `[]` or
-      `{}`; `{path, equals}` a value that equals `equals` as JSON; `{path,
-      absent: true}` a path that finds nothing or a null. `equals` and `absent`
-      can't both be set.
-    type: object
-    required: [path]
-    additionalProperties: false
-    properties:
-      path: { $ref: "#/$defs/response_path" }
-      equals:
-        description: Any JSON value but null
-        not: { type: "null" }
-      absent: { const: true }
-    not: { required: [equals, absent] }
-  response:
-    type: object
-    additionalProperties: false
-    properties:
-      success_status:
-        type: array
-        description: Statuses that count as success (any 2xx when omitted)
-        minItems: 1
-        items: { type: integer, minimum: 100, maximum: 599 }
-      error_message:
-        description: Path of the error message in an error body
-        $ref: "#/$defs/response_path"
-      failure_when:
-        type: array
-        description: >
-          Conditions that make a response with a success status a failure; any
-          match fails it. A GraphQL action without it uses `[{path: errors}]`.
-        items: { $ref: "#/$defs/failure_condition" }
-      result:
-        type: object
-        description: The only fields that reach the caller, by name
-        additionalProperties: { $ref: "#/$defs/result_field" }
-      cache:
-        description: >
-          How long the `result` of a success may be reused; none is kept
-          without it
-        $ref: "#/$defs/cache"
   http_action:
     description: >
-      The definition of an action of type `http_action`: its typed parameters,
-      the names of the secrets and variables it uses, the request it sends and
-      how it reads the response.
+      The definition of an action of type `http_action`: the service it calls,
+      its typed parameters, what it adds to the service's request and how it
+      reads the response. Its `{{secrets.*}}` and `{{variables.*}}`
+      placeholders name the secrets and variables of its service.
     type: object
-    required: [request]
+    required: [service, request]
     additionalProperties: false
     properties:
+      service:
+        description: The entity id of the service the action calls
+        $ref: "common/id.yaml#/$defs/entity_id"
       parameters:
         type: array
         items: { $ref: "#/$defs/parameter" }
-      secrets:
-        type: array
-        description: Names of the instance secrets the request's `{{secrets.*}}` placeholders read
-        items: { $ref: "#/$defs/name" }
-      variables:
-        type: array
-        description: Names of the instance variables the request's `{{variables.*}}` placeholders read
-        items: { $ref: "#/$defs/name" }
       request: { $ref: "#/$defs/request" }
-      response: { $ref: "#/$defs/response" }
+      response:
+        description: >
+          Each key replaces its service's, but `cache`, which only narrows the
+          service's: `false` keeps no result, and a TTL lowers the service's.
+          An action can't cache when its service doesn't.
+        $ref: "common/http.yaml#/$defs/response"
+        type: object
+        properties:
+          cache:
+            oneOf:
+              - { const: false }
+              - { $ref: "common/http.yaml#/$defs/cache" }
+        unevaluatedProperties: false
     if:
       properties:
         request:
@@ -554,76 +459,7 @@ $defs:
     then:
       properties:
         response:
-          description: A write method keeps no cache
+          description: A write method keeps no result
           type: object
-          not: { required: [cache] }
-  provider_parameter:
-    description: How an action narrows a parameter of its template
-    type: object
-    additionalProperties: false
-    properties:
-      name: { type: string }
-      description: { type: [string, "null"] }
-      required: { type: boolean }
-      hidden: { type: boolean }
-      default:
-        type: [string, number, boolean, array]
-        items: { type: [string, number] }
-      min_items: { $ref: "#/$defs/item_count" }
-      max_items: { $ref: "#/$defs/item_count" }
-      items:
-        description: Limits that narrow a list parameter's items; the item type can't change
-        type: object
-        additionalProperties: false
-        properties:
-          max_length: { type: integer, minimum: 1 }
-          min: { type: number }
-          max: { type: number }
-          values: { $ref: "#/$defs/values" }
-      min: { type: number }
-      max: { type: number }
-      max_length: { type: integer, minimum: 1 }
-      values: { $ref: "#/$defs/values" }
-  http_action_provider:
-    description: >
-      The definition of an action of type `http_action_provider`: the template
-      it uses, as `provider/template`, the values of the template's config, the
-      secret and variable each of the template's slots reads when it isn't the
-      one the slot names, how it narrows the template's parameters, and its
-      timeout, identity and cache overrides.
-    type: object
-    required: [template]
-    additionalProperties: false
-    properties:
-      template:
-        type: string
-        description: The shipped template, as `provider/template`
-        pattern: ^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$
-      config:
-        type: object
-        description: The values of the template's config, which may hold literals and `{{variables.*}}`
-        propertyNames: { $ref: "#/$defs/key" }
-        additionalProperties: { type: [string, number, boolean] }
-      secrets:
-        type: object
-        description: Slot of the template's provider to the name of the instance secret it reads
-        propertyNames: { $ref: "#/$defs/key" }
-        additionalProperties: { $ref: "#/$defs/name" }
-      variables:
-        type: object
-        description: Slot of the template's provider to the name of the instance variable it reads
-        propertyNames: { $ref: "#/$defs/key" }
-        additionalProperties: { $ref: "#/$defs/name" }
-      parameters:
-        type: object
-        description: How the action narrows the template's parameters, by slug
-        propertyNames: { $ref: "#/$defs/key" }
-        additionalProperties: { $ref: "#/$defs/provider_parameter" }
-      timeout_ms: { $ref: "#/$defs/timeout_ms" }
-      sign_identity: { type: boolean }
-      cache:
-        description: >
-          `false` to keep no result, or a TTL that lowers the template's
-        oneOf:
-          - { const: false }
-          - { $ref: "#/$defs/cache" }
+          properties:
+            cache: { const: false }

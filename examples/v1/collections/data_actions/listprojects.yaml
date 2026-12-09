@@ -1,21 +1,17 @@
 name: listProjects
-description: Read the first projects from Linear, keeping the answer for a minute
+description: Read the first projects from Linear, keeping the answer for a minute rather than the service's five
 entity_id: lIsTpRoJeCtSfRoMlInEa
 type: http_action
 http_action:
+  service: 912P1K0v8o8pu4tx42FtX
   parameters:
   - slug: first
     type: integer
     default: 25
     min: 1
     max: 100
-  secrets: [linear_api_key]
-  variables: [linear_api_url]
   request:
     method: POST
-    url: "{{variables.linear_api_url}}/graphql"
-    headers:
-      Authorization: "{{secrets.linear_api_key}}"
     body:
       type: graphql
       query: |

@@ -1,0 +1,118 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: HTTP service
+description: >
+  The setup that every HTTP action of one backend shares: the root of its URL,
+  its headers, timeout and identity, how its actions read the response, and the
+  details of the secrets and variables it uses. Each HTTP action names one
+  service and adds its method, path, query, body and parameters. A service is
+  exported as `services/{slug}.yaml` at the root of the export. The services
+  that Metabase ships are never exported, and an import of a file with the
+  entity id of one is refused. The values of secrets and variables are
+  instance configuration, never part of a file.
+type: object
+required:
+  - name
+  - entity_id
+  - request
+  - serdes/meta
+additionalProperties: false
+properties:
+  name:
+    type: string
+    description: Service name, unique ignoring case
+    minLength: 1
+    maxLength: 254
+  entity_id:
+    $ref: "common/id.yaml#/$defs/entity_id"
+  description:
+    type: [string, "null"]
+    description: Human-readable description
+  icon:
+    type: [string, "null"]
+    description: The icon of a service that Metabase ships; a custom service shows a generic one
+  creator_id:
+    description: User FK (email). A service's file omits it, and an import ignores it
+    type: [string, "null"]
+    if: { type: string }
+    then: { $ref: "common/id.yaml#/$defs/user_id" }
+  secrets:
+    type: [array, "null"]
+    description: >
+      Details of some of the secrets the service and its actions use; any
+      `{{secrets.*}}` placeholder of the service or its actions names a secret
+      of the service, listed or not
+    items:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: "common/http.yaml#/$defs/name" }
+        description: { type: [string, "null"] }
+        allowed_hosts:
+          type: array
+          description: The origins the form that sets the secret starts with
+          minItems: 1
+          items: { $ref: "common/http.yaml#/$defs/origin" }
+  variables:
+    type: [array, "null"]
+    description: >
+      Details of some of the variables the service and its actions use; any
+      `{{variables.*}}` placeholder of the service or its actions names a
+      variable of the service, listed or not
+    items:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: "common/http.yaml#/$defs/name" }
+        description: { type: [string, "null"] }
+        default:
+          type: string
+          description: The value the service's actions use while the instance hasn't set one
+  request:
+    description: >
+      The part of the request that every action of the service sends. The
+      `url` and header values are templates with `{{secrets.*}}`,
+      `{{variables.*}}`, `{{user.*}}`, `{{request.id}}`, `{{app.*}}` and
+      `{{action.entity_id}}` placeholders, never `{{params.*}}`, which belong
+      to actions.
+    type: object
+    required: [url]
+    additionalProperties: false
+    properties:
+      url:
+        type: string
+        description: The root of the URL, which each action's `path` follows; no query or fragment
+        pattern: ^[^?#]*[^?#\s][^?#]*$
+      headers: { $ref: "common/http.yaml#/$defs/headers" }
+      timeout_ms: { $ref: "common/http.yaml#/$defs/timeout_ms" }
+      sign_identity: { $ref: "common/http.yaml#/$defs/sign_identity" }
+  response:
+    description: >
+      How the service's actions read the response, each key the default of the
+      actions that don't set it. `cache` lets the service's actions reuse a
+      result: an action can only lower its TTL or turn it off.
+    oneOf:
+      - type: "null"
+      - $ref: "common/http.yaml#/$defs/response"
+        type: object
+        properties:
+          cache: { $ref: "common/http.yaml#/$defs/cache" }
+        unevaluatedProperties: false
+  serdes/meta:
+    type: array
+    description: Identity path for serialization
+    items:
+      type: object
+      required:
+        - model
+      properties:
+        id:
+          type: string
+          description: Entity identifier (matches entity_id)
+        label:
+          type: string
+          description: Slugified name
+        model:
+          type: string
+          const: HttpService

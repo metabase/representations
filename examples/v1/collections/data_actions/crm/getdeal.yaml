@@ -4,19 +4,15 @@ entity_id: gEtDeAlFrOmThEcRm0ExA
 collection_id: cRmAcTiOnS0ExAmPlE0x1
 type: http_action
 http_action:
+  service: cRmSeRvIcE0ExAmPlE0x1
   parameters:
   - slug: deal_id
     type: integer
     required: true
-  secrets: [crm_api_token]
-  variables: [crm_base_url]
   request:
     method: GET
-    url: "{{variables.crm_base_url}}/api/v2/deals/{{params.deal_id}}"
-    headers:
-      Authorization: "Bearer {{secrets.crm_api_token}}"
+    path: "/api/v2/deals/{{params.deal_id}}"
   response:
-    error_message: error.message
     result:
       name: string
       stage: { path: stage.name, type: string }
