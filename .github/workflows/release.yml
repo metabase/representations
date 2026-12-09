@@ -9,21 +9,19 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # npm publish authenticates with the npm token; the GitHub token only
-    # checks out the code.
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Setup Node.js with npm registry
+      - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -52,8 +50,6 @@ jobs:
       - name: Publish to NPM
         if: steps.check.outputs.changed == 'true'
         run: npm publish --ignore-scripts --tag latest
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_RELEASE_TOKEN }}
 
       - name: Generate workflow summary
         env:
