@@ -1,3 +1,4 @@
+card_schema: 25
 name: Monthly Average Order
 entity_id: dShCrdMnthlyAvgOr0003
 creator_id: admin@example.com
