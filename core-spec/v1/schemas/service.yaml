@@ -31,7 +31,9 @@ properties:
     type: [string, "null"]
     description: The icon of a service that Metabase ships; a custom service shows a generic one
   creator_id:
-    description: User FK (email). A service's file omits it, and an import ignores it
+    description: >
+      User FK: the creator's email, as every `user_id` is. A service's file
+      omits it, and an import ignores it
     type: [string, "null"]
     if: { type: string }
     then: { $ref: "common/id.yaml#/$defs/user_id" }
@@ -40,7 +42,12 @@ properties:
     description: >
       Details of some of the secrets the service and its actions use; any
       `{{secrets.*}}` placeholder of the service or its actions names a secret
-      of the service, listed or not
+      of the service, listed or not. A secret is a credential, unlike a
+      variable: its value is write-only, never shown, exported or put in an
+      error, and is sent only to the origins allowed for it, and by an action
+      only in a header. A variable is plain configuration, such as an account
+      id or an API's base URL: its value can be read, goes anywhere in a
+      request, to any host, and can have a `default` here.
     items:
       type: object
       required: [name]

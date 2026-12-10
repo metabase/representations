@@ -61,7 +61,8 @@ properties:
     type: array
     description: >
       Entity ids of the HTTP actions the app may call, each once. An id need not name an action of the
-      instance. The export writes them sorted in byte order.
+      instance. The export writes them sorted in byte order. Only HTTP actions are listed: the app runs
+      the other actions in its own collection without them, as before.
     uniqueItems: true
     items:
       $ref: "common/id.yaml#/$defs/entity_id"

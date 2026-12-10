@@ -2369,7 +2369,7 @@ Its `name` starts with a letter and holds only letters, digits and underscores, 
 
 A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
 
-Secrets and variables belong to a service and are instance configuration: an HTTP action's `{{secrets.*}}` and `{{variables.*}}` placeholders name those of its service, and no file holds their values, so a file carries no credential.
+Secrets and variables belong to a service and are instance configuration: an HTTP action's `{{secrets.*}}` and `{{variables.*}}` placeholders name those of its service, and no file holds their values, so a file carries no credential. An action sends a secret only in a header: Metabase refuses a `{{secrets.*}}` in its `path`, `query` or `body`, on import too, since a service can keep those where others read them (see [Service](#service) for how secrets and variables differ).
 
 ### Schema
 
@@ -2416,18 +2416,20 @@ Secrets and variables belong to a service and are instance configuration: an HTT
 | `query` | map | No | Query parameter name to template; a service's URL has no query. A list value repeats the key, and an optional value that is missing drops it |
 | `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map of GraphQL variables, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
 | `timeout_ms` | integer | No | 1 to 30000; replaces the service's, which defaults to 10000 |
-| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header; replaces the service's |
+| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header (see below); replaces the service's |
 
 Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `variables.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id` and `action.entity_id`. `secrets.*` and `variables.*` name those of the action's service. A value is rendered once and never parsed again.
 
+The identity that `sign_identity` sends is a JWT, signed with HS256 and the instance's JWT SSO shared secret, which the service verifies with the same secret. It is valid for 60 seconds and holds the user's email, first name, last name and group names, under the claim names that JWT SSO reads (`email`, `first_name`, `last_name` and `groups` by default), their tenant's slug when tenants are on (`@tenant` by default), and `sub`, their Metabase user id. Its other claims bind it to the one request: `iss` (the site URL), `aud` (the request's origin), `htm` (the method), `htu` (the URL without its query), `app` (the data app's slug), `action` (the action's entity id), `jti` (the request's `request.id`), `iat` and `exp`. It also carries `metabase/token_use: http-action-identity`, and JWT login refuses a token with it, so the identity can't sign anyone in to Metabase. An action that sends it needs JWT SSO with its shared secret set, and fails with `not-configured` otherwise.
+
 Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\` is one backslash, and an odd last `\` makes the pair literal text, so `\{{` is the text `{{` and `\\{{params.n}}` is a backslash followed by the value. Backslashes anywhere else stay as written. A lone `}}` or `]]` is text without an escape. An unescaped lone `{{` or `[[` is refused. In YAML, plain, single-quoted and block (`|`) scalars keep the backslash (`text: 'Use \{{name}} as is'`); a double-quoted scalar needs `\\{{`. JSON is `"\\{{"`. A `graphql` `query` is not template text, so nothing in it is escaped, but text in it that names a placeholder of a known namespace (`{{params.x}}`) is refused: pass values as `$name` through the body's `variables`. Only Metabase reads the escapes, checks that a `query` is valid GraphQL that names no placeholder, and applies the GraphQL defaults below.
 
-`response`, whose keys each replace the service's key of the same name, but `cache`:
+`response`, each of whose keys replaces the service's key of the same name, except `cache`, which only narrows the service's:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `success_status` | array | No | Statuses that count as success, 100 to 599; any 2xx when omitted |
-| `error_message` | string | No | Path of the error message in an error body |
+| `error_message` | string | No | Path of the error message in a JSON error body. Without it, or when it finds no text, a `text/plain` body of up to 500 characters is the message, such as `Not found`; otherwise Metabase writes its own, such as `The request failed with status 404` |
 | `failure_when` | array | No | Conditions that make a response with a success status a failure; any match fails it. Each is `{path}` (matches a value that isn't missing, null, `false`, `""`, `[]` or `{}`), `{path, equals}` (matches a value that equals `equals` as JSON; `equals` can't be null) or `{path, absent: true}` (matches a path that finds nothing or a null). `equals` and `absent` can't both be set. An action without it that sends a `graphql` body uses `[{path: errors}]`, and without `error_message` uses `errors[0].message`; an action's own list replaces the default, and `[]` means no conditions |
 | `result` | map | No | The only fields that reach the caller, by name. A value is a type (`string`, `integer`, `number`, `boolean`, `json`), which reads the top-level field of that name, or `{type, path}`, or `{type: enum, values, path}` |
 | `cache` | `false` or map | No | Narrows the service's cache, which applies to the action when it doesn't set one: `false` keeps no result, and `{ttl_seconds}`, an integer from 1 to 3600, lowers the service's TTL. A failure is never kept |
@@ -2650,7 +2652,7 @@ serdes/meta:
 
 A service holds the setup that every HTTP action of one backend shares: where it is, how it authenticates, how long a call may take, whether it sends the user's identity, and how its actions read the response. Each HTTP action names one service by entity id and adds the specifics of its call (see [HTTP actions](#http-actions)). A service is exported as `services/{slug}.yaml` at the root of the export, outside any collection. Metabase ships services of its own, such as Slack and Linear, with fixed entity ids, which an action names like any other: they are never exported, and Metabase refuses to import a file with the entity id of one.
 
-A service's secrets and variables are set on each Metabase instance and never written to a file: a secret's value can't be read back and is sent only to the origins it allows, and a variable's value can, its service's `default` being used while it isn't set. Every `{{secrets.<name>}}` and `{{variables.<name>}}` in the service or its actions names a secret or variable of the service, listed or not: the `secrets` and `variables` lists only give some of them details. Removing an entry removes only its details.
+A service's secrets and variables are set on each Metabase instance and never written to a file. A secret is a credential, such as an API token: its value is write-only, never shown, exported or put in an error message, and is sent only to the origins allowed for it, and by an action only in a header. A variable is plain configuration, such as an account id or an API's base URL: its value can be read, goes anywhere in a request, to any host, and the service's `default` is used while it isn't set. Every `{{secrets.<name>}}` and `{{variables.<name>}}` in the service or its actions names a secret or variable of the service, listed or not: the `secrets` and `variables` lists only give some of them details. Removing an entry removes only its details.
 
 ### Schema
 
@@ -2665,7 +2667,7 @@ A service's secrets and variables are set on each Metabase instance and never wr
 | `variables` | array | No | Details of some of its variables, each once: `name` (required), `description`, and `default`, the text its actions use while the instance hasn't set a value |
 | `request` | map | Yes | The part of the request that every action of the service sends |
 | `response` | map | No | How its actions read the response, unless they say otherwise |
-| `creator_id` | string | No | User FK (email). A service's file omits it: git records who wrote it, and an import ignores it |
+| `creator_id` | string | No | User FK: the creator's email, as every `user_id` is. A service's file omits it: git records who wrote it, and an import ignores it |
 
 `request`:
 
@@ -2674,7 +2676,7 @@ A service's secrets and variables are set on each Metabase instance and never wr
 | `url` | string | Yes | The root of the URL, a template that each action's `path` follows. Its scheme and host must be literal or come from `{{variables.*}}`, and it has no query or fragment: actions add them |
 | `headers` | map | No | Header name, an HTTP token, to a template that holds no line break, sent by every action. An action's header of the same name, ignoring case, replaces it |
 | `timeout_ms` | integer | No | 1 to 30000, default 10000 |
-| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header |
+| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header, a JWT whose claims [HTTP actions](#http-actions) lists |
 
 A service's templates use the placeholders of an action's but `params.*`, which only an action has: Metabase refuses a `{{params.*}}` in a service.
 
@@ -3450,7 +3452,7 @@ collections/
 | `version` | integer | No | The data app contract version the app was built for: a positive integer, `1` when absent. An app below the version the instance supports is marked outdated and not served |
 | `description` | string | No | One-line summary, at most 255 characters |
 | `allowed_hosts` | array | No | Origins the app may call with `fetch`: a scheme and host, with an optional `*.` subdomain wildcard and port, and no path (e.g., `https://api.example.com`, `https://*.internal.example.com`). Every other origin is blocked |
-| `allowed_actions` | array | No | Entity ids (NanoIDs) of the HTTP actions the app may call, each once; a call to any other action is refused, and a listed action runs only for a viewer whose groups can read its collection. An id need not name an action of the instance, and an import keeps unknown ones. The export writes the list sorted in byte order, so write it sorted or the first pull shows the app as changed. An empty list is not written |
+| `allowed_actions` | array | No | Entity ids (NanoIDs) of the HTTP actions the app may call, each once; a call to an HTTP action it doesn't list is refused, and a listed action runs only for a viewer whose groups can read its collection. Only HTTP actions are listed: the app runs the other actions in its own collection without them, as before. An id need not name an action of the instance, and an import keeps unknown ones. The export writes the list sorted in byte order, so write it sorted or the first pull shows the app as changed. An empty list is not written |
 | `serdes/meta` | array | Yes | Identity path with `model: DataApp` |
 
 ### The app's collection

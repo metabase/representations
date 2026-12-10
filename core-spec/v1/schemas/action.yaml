@@ -438,9 +438,9 @@ $defs:
       request: { $ref: "#/$defs/request" }
       response:
         description: >
-          Each key replaces its service's, but `cache`, which only narrows the
-          service's: `false` keeps no result, and a TTL lowers the service's.
-          An action can't cache when its service doesn't.
+          Each key replaces its service's key of the same name, except `cache`,
+          which only narrows the service's: `false` keeps no result, and a TTL
+          lowers the service's. An action can't cache when its service doesn't.
         $ref: "common/http.yaml#/$defs/response"
         type: object
         properties:

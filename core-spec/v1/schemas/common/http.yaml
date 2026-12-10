@@ -42,7 +42,12 @@ $defs:
 
   sign_identity:
     type: boolean
-    description: Send the user's identity as a signed `X-Metabase-Identity` header
+    description: >
+      Send the user's identity as an `X-Metabase-Identity` header: a JWT signed
+      with the instance's JWT SSO shared secret, valid for 60 seconds, that
+      holds the user's Metabase id (`sub`), email, first and last name and
+      group names, and claims that bind it to the one request. JWT login
+      refuses it, so it can't sign anyone in.
 
   values:
     type: array
@@ -71,36 +76,45 @@ $defs:
           values: { $ref: "#/$defs/values" }
 
   cache:
-    description: How long the `result` of a success may be reused, in seconds
+    description: Lets later calls that send the same request reuse the `result` of a success
     type: object
     required: [ttl_seconds]
     additionalProperties: false
     properties:
-      ttl_seconds: { type: integer, minimum: 1, maximum: 3600 }
+      ttl_seconds:
+        description: How long a `result` may be reused, in seconds
+        type: integer
+        minimum: 1
+        maximum: 3600
 
-  failure_condition:
+  failure_when:
+    type: array
     description: >
-      A condition that makes a response with a success status a failure:
-      `{path}` matches a value that isn't missing, null, `false`, `""`, `[]` or
-      `{}`; `{path, equals}` a value that equals `equals` as JSON; `{path,
-      absent: true}` a path that finds nothing or a null. `equals` and `absent`
-      can't both be set.
-    type: object
-    required: [path]
-    additionalProperties: false
-    properties:
-      path: { $ref: "#/$defs/response_path" }
-      equals:
-        description: Any JSON value but null
-        not: { type: "null" }
-      absent: { const: true }
-    not: { required: [equals, absent] }
+      Conditions that make a response with a success status a failure; any
+      match fails it. A GraphQL action without it uses `[{path: errors}]`.
+    items:
+      description: >
+        `{path}` matches a value that isn't missing, null, `false`, `""`, `[]`
+        or `{}`; `{path, equals}` a value that equals `equals` as JSON; `{path,
+        absent: true}` a path that finds nothing or a null. `equals` and
+        `absent` can't both be set.
+      type: object
+      required: [path]
+      additionalProperties: false
+      properties:
+        path: { $ref: "#/$defs/response_path" }
+        equals:
+          description: Any JSON value but null
+          not: { type: "null" }
+        absent: { const: true }
+      not: { required: [equals, absent] }
 
   response:
     description: >
-      How a response is read, but its `cache`, which a service and an action
-      each define: the keys a service sets are the defaults of its actions, and
-      each key an action sets replaces its service's
+      How a response is read. The keys a service sets are the defaults of its
+      actions, and each key an action sets replaces its service's. `cache`
+      isn't one of these keys: a service and an action each define their own,
+      since an action's can only narrow its service's.
     type: object
     properties:
       success_status:
@@ -109,14 +123,13 @@ $defs:
         minItems: 1
         items: { type: integer, minimum: 100, maximum: 599 }
       error_message:
-        description: Path of the error message in an error body
-        $ref: "#/$defs/response_path"
-      failure_when:
-        type: array
         description: >
-          Conditions that make a response with a success status a failure; any
-          match fails it. A GraphQL action without it uses `[{path: errors}]`.
-        items: { $ref: "#/$defs/failure_condition" }
+          Path of the error message in a JSON error body. Without it, or when it
+          finds no text, a `text/plain` body of up to 500 characters is the
+          message, such as `Not found`; otherwise Metabase writes its own, such
+          as `The request failed with status 404`.
+        $ref: "#/$defs/response_path"
+      failure_when: { $ref: "#/$defs/failure_when" }
       result:
         type: object
         description: The only fields that reach the caller, by name
