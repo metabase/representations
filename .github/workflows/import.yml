@@ -43,7 +43,7 @@ jobs:
         env:
           MB_PREMIUM_EMBEDDING_TOKEN: ${{ secrets.STAGING_MB_ALL_FEATURES_TOKEN }}
           MB_RUN_MODE: e2e
-          # The token has the hosting feature, so Metabase allows only public
+          # When the token has the hosting feature, Metabase allows only public
           # warehouse addresses unless told otherwise. Postgres has a private
           # address on the Docker network.
           MB_WAREHOUSE_ALLOWED_NETWORKS: allow-private
@@ -190,10 +190,8 @@ jobs:
             echo "Data app $SLUG synced"
           done
 
-          # Check for metabase.lib warnings from the import. Metabase warns that it
-          # has no display name for nil when an aggregation has a not-null
-          # condition. The result is correct, so that warning does not count.
-          WARNINGS=$(docker logs --since "$IMPORT_START" metabase 2>&1 | grep "WARN.*metabase\.lib" | grep -v "dispatch-type/nil" || true)
+          # Check for metabase.lib warnings from the import
+          WARNINGS=$(docker logs --since "$IMPORT_START" metabase 2>&1 | grep "WARN.*metabase\.lib" || true)
           if [ -n "$WARNINGS" ]; then
             echo "Import produced metabase.lib warnings:"
             echo "$WARNINGS"
@@ -236,9 +234,8 @@ jobs:
             exit 1
           fi
 
-          # Check for metabase.lib warnings during query execution, except the
-          # display name for nil, as for the import.
-          WARNINGS=$(docker logs --since "$QUERY_START" metabase 2>&1 | grep "WARN.*metabase\.lib" | grep -v "dispatch-type/nil" || true)
+          # Check for metabase.lib warnings during query execution
+          WARNINGS=$(docker logs --since "$QUERY_START" metabase 2>&1 | grep "WARN.*metabase\.lib" || true)
           if [ -n "$WARNINGS" ]; then
             echo "Card queries produced metabase.lib warnings:"
             echo "$WARNINGS"
