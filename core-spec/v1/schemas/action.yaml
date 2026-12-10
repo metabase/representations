@@ -36,9 +36,9 @@ properties:
   collection_id:
     description: >
       Collection FK (entity_id); null for the root collection. An action with a
-      model is always in its model's collection. An HTTP action's is a
-      collection of the data-actions namespace, or null for that namespace's
-      root.
+      model is always in its model's collection. A data app's collection
+      holds only implicit actions on a table. An HTTP action's is a collection
+      of the data-actions namespace, or null for that namespace's root.
     type: [string, "null"]
     if: { type: string }
     then: { $ref: "common/id.yaml#/$defs/entity_id" }
