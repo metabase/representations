@@ -7,7 +7,7 @@ collection: dApPcOlLeCtIoN0ExAmP1
 entity_id: dApPmAnIfEsT000ExAmP1
 allowed_hosts:
 - https://api.example.com
-allowed_actions:
+allowed_http_actions:
 - 2cfpNUk0Pb5sItOz4jVAg
 - sLaCkPoStMeSsAgE0ExA1
 serdes/meta:

@@ -2359,7 +2359,7 @@ serdes/meta:
 
 ## Action
 
-An action writes to a database or, as an HTTP action, calls an external HTTP API. A **query** action runs parameterized native SQL; without a model it lives in the data actions namespace (its root, exported under `collections/data_actions/`, or a data actions collection), set by `collection_id`, and its permissions follow that collection. An **implicit** action creates, updates, or deletes one row of a table: without a model, the table its `implicit` entry names, in the same collections as a query action or in a data app's collection; with a model, the model card's table. A data app's collection holds only implicit actions on a table, and a data app never runs a query action: it writes through those implicit actions and the HTTP actions its `allowed_actions` lists. Attaching any action to a model (`model_id`) is **deprecated**: it remains only for actions made before actions had their own collection. Author actions without a `model_id`.
+An action writes to a database or, as an HTTP action, calls an external HTTP API. A **query** action runs parameterized native SQL; without a model it lives in the data actions namespace (its root, exported under `collections/data_actions/`, or a data actions collection), set by `collection_id`, and its permissions follow that collection. An **implicit** action creates, updates, or deletes one row of a table: without a model, the table its `implicit` entry names, in the same collections as a query action or in a data app's collection; with a model, the model card's table. A data app's collection holds only implicit actions on a table, and a data app never runs a query action: it writes through those implicit actions and the HTTP actions its `allowed_http_actions` lists. Attaching any action to a model (`model_id`) is **deprecated**: it remains only for actions made before actions had their own collection. Author actions without a `model_id`.
 
 An action is exported with its collection, like a card, under that collection's namespace folder (`collections/main/…`, `collections/data_actions/…`, `collections/data_apps/…`); the data actions root is `collections/data_actions/{slug}.yaml`. Older exports kept them under a top-level `actions/` directory, which import still reads. Exactly one of the nested `implicit` and `query` arrays holds the action's definition, the one its `type` names; the other is empty. An HTTP action has neither.
 
@@ -2367,7 +2367,7 @@ An **HTTP action** (`type: http_action`) calls an external HTTP API on behalf of
 
 Its `name` starts with a letter and holds only letters, digits and underscores, since a data app's generated types use it as a key, and Metabase refuses a name that another HTTP action has, ignoring case. Its file is that name in lower case (`requestDiscount` is `requestdiscount.yaml`). The file holds `name`, `description`, `entity_id`, `collection_id` in a folder, `type`, the definition map and `serdes/meta`, and none of `query`, `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`, which Metabase refuses.
 
-A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
+A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_http_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
 
 Secrets and variables belong to a service and are instance configuration: an HTTP action's `{{secrets.*}}` and `{{variables.*}}` placeholders name those of its service, and no file holds their values, so a file carries no credential. An action sends a secret only in a header: Metabase refuses a `{{secrets.*}}` in its `path`, `query` or `body`, on import too, since a service can keep those where others read them (see [Service](#service) for how secrets and variables differ).
 
@@ -3426,7 +3426,7 @@ data_apps/
     └── dist/index.js                   # Built bundle, at the manifest's `path`
 collections/
 ├── data_actions/
-│   └── {slug}.yaml                     # The HTTP actions the manifest's `allowed_actions` lists, at the root or in a collection's folder (see Action)
+│   └── {slug}.yaml                     # The HTTP actions the manifest's `allowed_http_actions` lists, at the root or in a collection's folder (see Action)
 └── data_apps/
     ├── {collection_slug}.yaml          # The app's collection, named in the manifest's `collection`
     └── {collection_slug}/
@@ -3451,7 +3451,7 @@ collections/
 | `version` | integer | No | The data app contract version the app was built for: a positive integer, `1` when absent. An app below the version the instance supports is marked outdated and not served |
 | `description` | string | No | One-line summary, at most 255 characters |
 | `allowed_hosts` | array | No | Origins the app may call with `fetch`: a scheme and host, with an optional `*.` subdomain wildcard and port, and no path (e.g., `https://api.example.com`, `https://*.internal.example.com`). Every other origin is blocked |
-| `allowed_actions` | array | No | Entity ids (NanoIDs) of the HTTP actions the app may call, each once; a call to an HTTP action it doesn't list is refused, and a listed action runs only for a viewer whose groups can read its collection. Only HTTP actions are listed: the app runs the implicit actions in its own collection without them, as before. An id need not name an action of the instance, and an import keeps unknown ones. The export writes the list sorted in byte order, so write it sorted or the first pull shows the app as changed. An empty list is not written |
+| `allowed_http_actions` | array | No | Entity ids (NanoIDs) of the HTTP actions the app may call, each once; a call to an HTTP action it doesn't list is refused, and a listed action runs only for a viewer whose groups can read its collection. Only HTTP actions are listed: the app runs the implicit actions in its own collection without them, as before. An id need not name an action of the instance, and an import keeps unknown ones. The export writes the list sorted in byte order, so write it sorted or the first pull shows the app as changed. An empty list is not written |
 | `serdes/meta` | array | Yes | Identity path with `model: DataApp` |
 
 ### The app's collection
@@ -3480,7 +3480,7 @@ collection: dApPcOlLeCtIoN0ExAmP1
 entity_id: dApPmAnIfEsT000ExAmP1
 allowed_hosts:
 - https://api.example.com
-allowed_actions:
+allowed_http_actions:
 - 2cfpNUk0Pb5sItOz4jVAg
 - sLaCkPoStMeSsAgE0ExA1
 serdes/meta:

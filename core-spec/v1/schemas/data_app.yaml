@@ -57,7 +57,7 @@ properties:
     items:
       type: string
       pattern: ^\s*[Hh][Tt][Tt][Pp][Ss]?://(?:\*\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?::[0-9]+)?/*\s*$
-  allowed_actions:
+  allowed_http_actions:
     type: array
     description: >
       Entity ids of the HTTP actions the app may call, each once. An id need not name an action of the
