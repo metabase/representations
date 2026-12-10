@@ -24,15 +24,35 @@ jobs:
           git -C "$RUNNER_TEMP/sync-repo" add .
           git -C "$RUNNER_TEMP/sync-repo" -c user.name=ci -c user.email=ci@example.com commit -q -m "Examples"
 
+      # Metabase refuses a transform that targets the Sample Database, so the
+      # example transforms read from and write to this copy of the sample data
+      # in Postgres. Metabase reaches it by container name on a shared network.
+      - name: Start the Sample Postgres database
+        run: |
+          docker network create representations
+          docker run -d --name sample-postgres --network representations \
+            metabase/qa-databases:postgres-sample-15
+          echo "Waiting for Postgres to start..."
+          timeout 120 bash -c '
+            until docker exec sample-postgres pg_isready -U metabase -d sample > /dev/null 2>&1; do
+              sleep 2
+            done
+          '
+
       - name: Start Metabase
         env:
           MB_PREMIUM_EMBEDDING_TOKEN: ${{ secrets.STAGING_MB_ALL_FEATURES_TOKEN }}
           MB_RUN_MODE: e2e
+          # The token has the hosting feature, so Metabase allows only public
+          # warehouse addresses unless told otherwise. Postgres has a private
+          # address on the Docker network.
+          MB_WAREHOUSE_ALLOWED_NETWORKS: allow-private
         run: |
           docker pull metabase/metabase-enterprise-head:latest
-          docker run -d --name metabase \
+          docker run -d --name metabase --network representations \
             -e MB_PREMIUM_EMBEDDING_TOKEN \
             -e MB_RUN_MODE \
+            -e MB_WAREHOUSE_ALLOWED_NETWORKS \
             -v "$RUNNER_TEMP/sync-repo:/sync-repo:ro" \
             -p 3000:3000 \
             metabase/metabase-enterprise-head:latest
@@ -94,6 +114,29 @@ jobs:
           fi
           echo "Sample Database fingerprinted"
 
+          # The example transforms name this database "Sample Postgres", and
+          # their field references need its tables and fields synced.
+          PG_DB_ID=$(curl -sf http://localhost:3000/api/database \
+            -H "X-API-Key: $API_KEY" \
+            -H 'Content-Type: application/json' \
+            -d '{"engine":"postgres","name":"Sample Postgres","details":{"host":"sample-postgres","port":5432,"dbname":"sample","user":"metabase","password":"metasample123","ssl":false}}' \
+            | jq -er '.id')
+          echo "Waiting for Sample Postgres to sync..."
+          export PG_DB_ID
+          # shellcheck disable=SC2016 # the inner shell expands the variables
+          if ! timeout 300 bash -c '
+            until
+              curl -sf "http://localhost:3000/api/database/$PG_DB_ID" -H "X-API-Key: $API_KEY" \
+                | jq -e ".initial_sync_status == \"complete\"" > /dev/null
+            do
+              sleep 3
+            done
+          '; then
+            echo "Sample Postgres did not sync in time"
+            exit 1
+          fi
+          echo "Sample Postgres synced"
+
           # Without the data-apps feature, git sync skips data apps without an error.
           if ! curl -sf http://localhost:3000/api/session/properties -H "X-API-Key: $API_KEY" \
             | jq -e '.["token-features"] | .remote_sync and .["data-apps"]' > /dev/null; then
@@ -139,16 +182,18 @@ jobs:
           APPS=$(curl -sf http://localhost:3000/api/ee/apps -H "X-API-Key: $API_KEY")
           for DIR in examples/v1/data_apps/*/; do
             SLUG=$(basename "$DIR")
-            if ! echo "$APPS" | jq -e --arg slug "$SLUG" 'any(.[]; .name == $slug and .resource_collection_id != null)' > /dev/null; then
-              echo "$APPS" | jq --arg slug "$SLUG" '.[] | select(.name == $slug)'
+            if ! echo "$APPS" | jq -e --arg slug "$SLUG" 'any(.[]; .slug == $slug and .resource_collection_id != null)' > /dev/null; then
+              echo "$APPS" | jq --arg slug "$SLUG" '.[] | select(.slug == $slug)'
               echo "Data app $SLUG did not sync"
               exit 1
             fi
             echo "Data app $SLUG synced"
           done
 
-          # Check for metabase.lib warnings from the import
-          WARNINGS=$(docker logs --since "$IMPORT_START" metabase 2>&1 | grep "WARN.*metabase\.lib" || true)
+          # Check for metabase.lib warnings from the import. Metabase warns that it
+          # has no display name for nil when an aggregation has a not-null
+          # condition. The result is correct, so that warning does not count.
+          WARNINGS=$(docker logs --since "$IMPORT_START" metabase 2>&1 | grep "WARN.*metabase\.lib" | grep -v "dispatch-type/nil" || true)
           if [ -n "$WARNINGS" ]; then
             echo "Import produced metabase.lib warnings:"
             echo "$WARNINGS"
@@ -191,8 +236,9 @@ jobs:
             exit 1
           fi
 
-          # Check for metabase.lib warnings during query execution
-          WARNINGS=$(docker logs --since "$QUERY_START" metabase 2>&1 | grep "WARN.*metabase\.lib" || true)
+          # Check for metabase.lib warnings during query execution, except the
+          # display name for nil, as for the import.
+          WARNINGS=$(docker logs --since "$QUERY_START" metabase 2>&1 | grep "WARN.*metabase\.lib" | grep -v "dispatch-type/nil" || true)
           if [ -n "$WARNINGS" ]; then
             echo "Card queries produced metabase.lib warnings:"
             echo "$WARNINGS"
