@@ -2662,7 +2662,6 @@ A service's secrets and variables are set on each Metabase instance and never wr
 | `entity_id` | string | Yes | NanoID identifier |
 | `serdes/meta` | array | Yes | Identity path with `model: HttpService` |
 | `description` | string | No | Description |
-| `icon` | string | No | The icon of a service that Metabase ships; a custom service shows a generic one |
 | `secrets` | array | No | Details of some of its secrets, each once: `name` (required; a letter, then letters, digits and underscores), `description`, and `allowed_hosts`, the origins (`scheme://host[:port]`, http or https, at least one) that the form setting the secret starts with |
 | `variables` | array | No | Details of some of its variables, each once: `name` (required), `description`, and `default`, the text its actions use while the instance hasn't set a value |
 | `request` | map | Yes | The part of the request that every action of the service sends |

@@ -27,9 +27,6 @@ properties:
   description:
     type: [string, "null"]
     description: Human-readable description
-  icon:
-    type: [string, "null"]
-    description: The icon of a service that Metabase ships; a custom service shows a generic one
   creator_id:
     description: >
       User FK: the creator's email, as every `user_id` is. A service's file

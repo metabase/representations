@@ -900,7 +900,6 @@ describe("validateSchema", () => {
           {
             ...example(),
             description: null,
-            icon: null,
             secrets: null,
             variables: null,
             response: null,
