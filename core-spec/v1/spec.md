@@ -2416,11 +2416,10 @@ Secrets and variables belong to a service and are instance configuration: an HTT
 | `query` | map | No | Query parameter name to template; a service's URL has no query. A list value repeats the key, and an optional value that is missing drops it |
 | `body` | map | No | `{type, content}`: `json` (any JSON value but null), `form` (a map of name to template), `text` (one template), or `none` (the default). Or `{type: graphql, query, variables}`: `query` is a non-empty string sent as written, and never templated; `variables` is an optional map of GraphQL variables, filled in as a `json` body's content is. It is sent as `{"query": ..., "variables": ...}` |
 | `timeout_ms` | integer | No | 1 to 30000; replaces the service's, which defaults to 10000 |
-| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header (see below); replaces the service's |
 
 Templates use `{{namespace.name}}` placeholders and `[[optional]]` blocks. The namespaces are `params.*` (validated values, defaults applied), `user.*` (`id`, `email`, `first_name`, `last_name`, `groups`), `variables.*`, `secrets.*`, `request.id` (an idempotency key), `app.slug`, `app.entity_id` and `action.entity_id`. `secrets.*` and `variables.*` name those of the action's service. A value is rendered once and never parsed again.
 
-The identity that `sign_identity` sends is a JWT, signed with HS256 and the instance's JWT SSO shared secret, which the service verifies with the same secret. It is valid for 60 seconds and holds the user's email, first name, last name and group names, under the claim names that JWT SSO reads (`email`, `first_name`, `last_name` and `groups` by default), their tenant's slug when tenants are on (`@tenant` by default), and `sub`, their Metabase user id. Its other claims bind it to the one request: `iss` (the site URL), `aud` (the request's origin), `htm` (the method), `htu` (the URL without its query), `app` (the data app's slug), `action` (the action's entity id), `jti` (the request's `request.id`), `iat` and `exp`. It also carries `metabase/token_use: http-action-identity`, and JWT login refuses a token with it, so the identity can't sign anyone in to Metabase. An action that sends it needs JWT SSO with its shared secret set, and fails with `not-configured` otherwise.
+The identity that `sign_identity` sends is a JWT, signed with HS256 and the instance's JWT SSO shared secret, which the service verifies with the same secret. It is valid for 60 seconds and holds the user's email, first name, last name and group names, under the claim names that JWT SSO reads (`email`, `first_name`, `last_name` and `groups` by default), their tenant's slug when tenants are on (`@tenant` by default), and `sub`, their Metabase user id. Its other claims bind it to the one request: `iss` (the site URL), `aud` (the request's origin), `htm` (the method), `htu` (the URL without its query), `app` (the data app's slug), `action` (the action's entity id), `jti` (the request's `request.id`), `iat` and `exp`. It also carries `metabase/token_use: http-action-identity`, and JWT login refuses a token with it, so the identity can't sign anyone in to Metabase. Only the service decides whether it is sent (see [Service](#service)): an action's `request` can't have `sign_identity`. An action whose service sends it needs JWT SSO with its shared secret set, and fails with `not-configured` otherwise.
 
 Escapes: in a run of backslashes right before `{{`, `}}`, `[[` or `]]`, each `\\` is one backslash, and an odd last `\` makes the pair literal text, so `\{{` is the text `{{` and `\\{{params.n}}` is a backslash followed by the value. Backslashes anywhere else stay as written. A lone `}}` or `]]` is text without an escape. An unescaped lone `{{` or `[[` is refused. In YAML, plain, single-quoted and block (`|`) scalars keep the backslash (`text: 'Use \{{name}} as is'`); a double-quoted scalar needs `\\{{`. JSON is `"\\{{"`. A `graphql` `query` is not template text, so nothing in it is escaped, but text in it that names a placeholder of a known namespace (`{{params.x}}`) is refused: pass values as `$name` through the body's `variables`. Only Metabase reads the escapes, checks that a `query` is valid GraphQL that names no placeholder, and applies the GraphQL defaults below.
 
@@ -2489,7 +2488,6 @@ http_action:
         priority: "{{params.priority}}"
         requested_by: { id: "{{user.id}}", email: "{{user.email}}" }
     timeout_ms: 10000
-    sign_identity: true
   response:
     success_status: [201]
     result:
@@ -2675,7 +2673,7 @@ A service's secrets and variables are set on each Metabase instance and never wr
 | `url` | string | Yes | The root of the URL, a template that each action's `path` follows. Its scheme and host must be literal or come from `{{variables.*}}`, and it has no query or fragment: actions add them |
 | `headers` | map | No | Header name, an HTTP token, to a template that holds no line break, sent by every action. An action's header of the same name, ignoring case, replaces it |
 | `timeout_ms` | integer | No | 1 to 30000, default 10000 |
-| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header, a JWT whose claims [HTTP actions](#http-actions) lists |
+| `sign_identity` | boolean | No | Send the user's identity as a signed `X-Metabase-Identity` header, a JWT whose claims [HTTP actions](#http-actions) lists, with every action's request. An action can't change it |
 
 A service's templates use the placeholders of an action's but `params.*`, which only an action has: Metabase refuses a `{{params.*}}` in a service.
 
@@ -2702,6 +2700,7 @@ request:
   headers:
     Authorization: "Bearer {{secrets.crm_api_token}}"
   timeout_ms: 10000
+  sign_identity: true
 response:
   error_message: error.message
 serdes/meta:

@@ -14,6 +14,7 @@ request:
   headers:
     Authorization: "Bearer {{secrets.crm_api_token}}"
   timeout_ms: 10000
+  sign_identity: true
 response:
   error_message: error.message
 serdes/meta:

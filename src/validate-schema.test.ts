@@ -496,14 +496,7 @@ describe("validateSchema", () => {
           "a path with placeholders",
           withRequest({ method: "GET", path: "/deals/{{params.id}}/@x" }),
         ],
-        [
-          "its own timeout and identity",
-          withRequest({
-            method: "GET",
-            timeout_ms: 30000,
-            sign_identity: false,
-          }),
-        ],
+        ["its own timeout", withRequest({ method: "GET", timeout_ms: 30000 })],
         [
           "a hidden parameter with a default",
           withParameters([
@@ -618,6 +611,10 @@ describe("validateSchema", () => {
         [
           "a url, which its service has",
           withRequest({ method: "GET", url: "https://x.example" }),
+        ],
+        [
+          "the identity, which only its service sets",
+          withRequest({ method: "GET", sign_identity: false }),
         ],
         ["a path without a slash", withRequest({ method: "GET", path: "x" })],
         [

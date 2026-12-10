@@ -7,7 +7,6 @@ http_action:
   request:
     method: GET
     path: /identity/whoami
-    sign_identity: true
   response:
     result:
       email: { path: user.email, type: string }

@@ -409,9 +409,6 @@ $defs:
       timeout_ms:
         description: Replaces the service's
         $ref: "common/http.yaml#/$defs/timeout_ms"
-      sign_identity:
-        description: Replaces the service's
-        $ref: "common/http.yaml#/$defs/sign_identity"
     if: { properties: { method: { const: GET } }, required: [method] }
     then:
       properties:

@@ -90,7 +90,9 @@ properties:
         pattern: ^[^?#]*[^?#\s][^?#]*$
       headers: { $ref: "common/http.yaml#/$defs/headers" }
       timeout_ms: { $ref: "common/http.yaml#/$defs/timeout_ms" }
-      sign_identity: { $ref: "common/http.yaml#/$defs/sign_identity" }
+      sign_identity:
+        description: Sent with every action's request; an action can't change it
+        $ref: "common/http.yaml#/$defs/sign_identity"
   response:
     description: >
       How the service's actions read the response, each key the default of the

@@ -36,7 +36,6 @@ http_action:
         priority: "{{params.priority}}"
         requested_by: { id: "{{user.id}}", email: "{{user.email}}" }
     timeout_ms: 10000
-    sign_identity: true
   response:
     success_status: [201]
     result:
