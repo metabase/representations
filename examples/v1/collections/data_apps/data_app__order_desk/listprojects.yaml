@@ -1,6 +1,7 @@
 name: listProjects
 description: Read the first projects from Linear, keeping the answer for a minute rather than the service's five
 entity_id: lIsTpRoJeCtSfRoMlInEa
+collection_id: dApPcOlLeCtIoN0ExAmP1
 type: http_action
 http_action:
   service: 912P1K0v8o8pu4tx42FtX

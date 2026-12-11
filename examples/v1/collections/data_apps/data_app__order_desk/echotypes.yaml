@@ -1,6 +1,7 @@
 name: echoTypes
 description: Send a value of each parameter type to an echo endpoint, which answers with the request it got
 entity_id: o727Wyi5yly-_i6LKk5HH
+collection_id: dApPcOlLeCtIoN0ExAmP1
 type: http_action
 http_action:
   service: cRmSeRvIcE0ExAmPlE0x1

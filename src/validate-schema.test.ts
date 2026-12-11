@@ -422,20 +422,21 @@ describe("validateSchema", () => {
 
       const CRM = "cRmSeRvIcE0ExAmPlE0x1";
 
+      const APP_COLLECTION = [
+        "collections",
+        "data_apps",
+        "data_app__order_desk",
+      ];
+
       const example = (file: string): Action =>
         yaml.load(
-          readFileSync(
-            join(EXAMPLES, "collections", "data_actions", file),
-            "utf8",
-          ),
+          readFileSync(join(EXAMPLES, ...APP_COLLECTION, file), "utf8"),
         ) as Action; // Example actions are YAML maps.
 
       const validateAction = (action: Action) => {
-        mkdirSync(join(workdir, "collections", "data_actions"), {
-          recursive: true,
-        });
+        mkdirSync(join(workdir, ...APP_COLLECTION), { recursive: true });
         writeFileSync(
-          join(workdir, "collections", "data_actions", "action.yaml"),
+          join(workdir, ...APP_COLLECTION, "action.yaml"),
           yaml.dump(action),
         );
         return validateSchema({ folder: workdir });
@@ -447,12 +448,12 @@ describe("validateSchema", () => {
       };
 
       const withKeys = (keys: Action): Action => ({
-        ...example("crm/requestdiscount.yaml"),
+        ...example("requestdiscount.yaml"),
         ...keys,
       });
 
       const withDefinition = (definition: Action): Action => {
-        const action = example("crm/requestdiscount.yaml");
+        const action = example("requestdiscount.yaml");
         return {
           ...action,
           http_action: { ...(action.http_action as Action), ...definition },
@@ -479,7 +480,6 @@ describe("validateSchema", () => {
         withRequest({ method: "POST", body: { type: "graphql", ...body } });
 
       it.each([
-        ["a null collection", withKeys({ collection_id: null })],
         ["a creator", withKeys({ creator_id: "admin@example.com" })],
         [
           "the keys it has no use for, null",
@@ -582,6 +582,11 @@ describe("validateSchema", () => {
         ["visualization_settings", withKeys({ visualization_settings: {} })],
         ["a query", withKeys({ query: [] })],
         ["an implicit definition", withKeys({ implicit: [] })],
+        [
+          "no collection",
+          without(example("requestdiscount.yaml"), "collection_id"),
+        ],
+        ["a null collection", withKeys({ collection_id: null })],
         ["a model", withKeys({ model_id: "4eroqa4ZYl4WkNjP8XTvu" })],
         [
           "a public link",
@@ -592,7 +597,7 @@ describe("validateSchema", () => {
         [
           "no service",
           (() => {
-            const action = example("crm/requestdiscount.yaml");
+            const action = example("requestdiscount.yaml");
             return {
               ...action,
               http_action: without(action.http_action as Action, "service"),
@@ -663,7 +668,7 @@ describe("validateSchema", () => {
         ],
         [
           "an http_action without its http_action key",
-          without(example("crm/requestdiscount.yaml"), "http_action"),
+          without(example("requestdiscount.yaml"), "http_action"),
         ],
         [
           "the removed http_action_provider type",

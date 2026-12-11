@@ -1,7 +1,7 @@
 name: requestDiscount
 description: Send a discount request to the CRM for approval
 entity_id: 2cfpNUk0Pb5sItOz4jVAg
-collection_id: cRmAcTiOnS0ExAmPlE0x1
+collection_id: dApPcOlLeCtIoN0ExAmP1
 type: http_action
 http_action:
   service: cRmSeRvIcE0ExAmPlE0x1

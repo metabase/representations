@@ -7,7 +7,7 @@ description: >
   `implicit` entry names, or, for an action of a model, the model card's table.
   Attaching any action to a model is deprecated. Exactly one of `implicit` and
   `query` holds the definition of either, the one its `type` names. An HTTP
-  action lives in the data-actions namespace, and its `http_action` map holds
+  action lives in its data app's collection, and its `http_action` map holds
   its definition: the service it calls and what it adds to the service's
   request. Its `name` is an identifier, and its file has no `query`,
   `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`,
@@ -37,8 +37,8 @@ properties:
     description: >
       Collection FK (entity_id); null for the root collection. An action with a
       model is always in its model's collection. A data app's collection
-      holds only implicit actions on a table. An HTTP action's is a collection
-      of the data-actions namespace, or null for that namespace's root.
+      holds only implicit actions on a table and HTTP actions. An HTTP
+      action's is always its data app's collection, in the data-apps namespace.
     type: [string, "null"]
     if: { type: string }
     then: { $ref: "common/id.yaml#/$defs/entity_id" }
@@ -232,9 +232,10 @@ allOf:
     then: { properties: { http_action: false } }
   - if: { properties: { type: { const: http_action } }, required: [type] }
     then:
-      required: [http_action]
+      required: [http_action, collection_id]
       properties:
         name: { $ref: "common/http.yaml#/$defs/name" }
+        collection_id: { type: string }
         implicit: false
         query: false
         parameters: false

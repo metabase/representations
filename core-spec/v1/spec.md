@@ -97,9 +97,9 @@ serdes/meta:
 
 **Important:** Metabase ignores directory structure when importing — all collection relationships are determined solely by each entity's `collection_id` field. The layout below is how Metabase represents user content when exporting; it mirrors the collection hierarchy on disk for readability, but only `collection_id` is authoritative.
 
-Metabase only checks for importable YAML files in these top-level directories: `actions/`, `collections/`, `databases/` (segments and measures, plus each Library-published table's metadata, which this spec doesn't cover), `python_libraries/` (also accepted as `python-libraries/`), `services/`, `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import. Under `collections/` and `services/`, files that aren't YAML, such as the TypeScript definitions of HTTP actions (each folder's `metabase.http-actions.ts` under `collections/data_actions/`) and `services/metabase.services.ts`, are ignored too.
+Metabase only checks for importable YAML files in these top-level directories: `actions/`, `collections/`, `databases/` (segments and measures, plus each Library-published table's metadata, which this spec doesn't cover), `python_libraries/` (also accepted as `python-libraries/`), `services/`, `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import. Under `collections/` and `services/`, files that aren't YAML are ignored too.
 
-Collections are organized by namespace. The `main` namespace holds regular content (cards, dashboards, etc.), `snippets` holds SQL snippet collections, `transforms` holds transform entities, `data_actions` holds the `data-actions` namespace, its root and collections of query and HTTP actions without a model (see Action), and `data_apps` holds the `data-apps` namespace, the collections of data apps (see Data App). Subcollections must set `parent_id` to the entity_id of their parent collection. All entity types within a collection are stored flat in the same folder — there are no `cards/`, `dashboards/` subdirectories.
+Collections are organized by namespace. The `main` namespace holds regular content (cards, dashboards, etc.), `snippets` holds SQL snippet collections, `transforms` holds transform entities, `data_actions` holds the `data-actions` namespace, its root and collections of query actions without a model (see Action), and `data_apps` holds the `data-apps` namespace, the collections of data apps with the questions and actions each app runs, its HTTP actions among them (see Data App). Subcollections must set `parent_id` to the entity_id of their parent collection. All entity types within a collection are stored flat in the same folder — there are no `cards/`, `dashboards/` subdirectories.
 
 ```
 export-root/
@@ -119,9 +119,9 @@ export-root/
 ├── collections/
 │   ├── data_apps/                          # `data-apps` namespace: each data app's collection
 │   │   ├── {collection_slug}.yaml          # The app's collection (sibling of its folder)
-│   │   └── {collection_slug}/              # The saved questions and query actions it runs
+│   │   └── {collection_slug}/              # The saved questions and actions it runs
 │   │       └── {slug}.yaml
-│   ├── data_actions/                       # `data-actions` namespace: query and HTTP actions without a model
+│   ├── data_actions/                       # `data-actions` namespace: query actions without a model
 │   │   ├── {slug}.yaml                     # Actions at the data actions root
 │   │   ├── {collection_slug}.yaml          # A data actions collection (sibling of its folder)
 │   │   └── {collection_slug}/
@@ -2359,15 +2359,15 @@ serdes/meta:
 
 ## Action
 
-An action writes to a database or, as an HTTP action, calls an external HTTP API. A **query** action runs parameterized native SQL; without a model it lives in the data actions namespace (its root, exported under `collections/data_actions/`, or a data actions collection), set by `collection_id`, and its permissions follow that collection. An **implicit** action creates, updates, or deletes one row of a table: without a model, the table its `implicit` entry names, in the same collections as a query action or in a data app's collection; with a model, the model card's table. A data app's collection holds only implicit actions on a table, and a data app never runs a query action: it writes through those implicit actions and the HTTP actions its `allowed_http_actions` lists. Attaching any action to a model (`model_id`) is **deprecated**: it remains only for actions made before actions had their own collection. Author actions without a `model_id`.
+An action writes to a database or, as an HTTP action, calls an external HTTP API. A **query** action runs parameterized native SQL; without a model it lives in the data actions namespace (its root, exported under `collections/data_actions/`, or a data actions collection), set by `collection_id`, and its permissions follow that collection. An **implicit** action creates, updates, or deletes one row of a table: without a model, the table its `implicit` entry names, in the same collections as a query action or in a data app's collection; with a model, the model card's table. A data app's collection holds only implicit actions on a table and HTTP actions, and a data app never runs a query action: it writes, and calls services, through the actions in its collection. Attaching any action to a model (`model_id`) is **deprecated**: it remains only for actions made before actions had their own collection. Author actions without a `model_id`.
 
 An action is exported with its collection, like a card, under that collection's namespace folder (`collections/main/…`, `collections/data_actions/…`, `collections/data_apps/…`); the data actions root is `collections/data_actions/{slug}.yaml`. Older exports kept them under a top-level `actions/` directory, which import still reads. Exactly one of the nested `implicit` and `query` arrays holds the action's definition, the one its `type` names; the other is empty. An HTTP action has neither.
 
-An **HTTP action** (`type: http_action`) calls an external HTTP API on behalf of a data app's user. Like a query action without a model, it lives in the data actions namespace: its root, exported as `collections/data_actions/{slug}.yaml`, or a data actions collection, never a regular collection or a data app's. Its `http_action` map names the **service** it calls (see [Service](#service)) by entity id and adds the specifics of its call: typed parameters, the method, the path after the service's URL, headers, query and body, and how it reads the response where it differs from its service. The two are merged when the action runs, so a change to a service reaches every action of it. A service that this Metabase doesn't have still lets the action import, and the action is reported as broken until the service comes.
+An **HTTP action** (`type: http_action`) calls an external HTTP API on behalf of a data app's user. It lives in the collection of the data app that runs it, exported beside the app's other actions as `collections/data_apps/{collection_slug}/{slug}.yaml`, never in a regular collection or the data actions namespace. An action two apps run is one in each app's collection, with an `entity_id` each. Its `http_action` map names the **service** it calls (see [Service](#service)) by entity id and adds the specifics of its call: typed parameters, the method, the path after the service's URL, headers, query and body, and how it reads the response where it differs from its service. The two are merged when the action runs, so a change to a service reaches every action of it. A service that this Metabase doesn't have still lets the action import, and the action is reported as broken until the service comes.
 
-Its `name` starts with a letter and holds only letters, digits and underscores, since a data app's generated types use it as a key, and Metabase refuses a name that another HTTP action has, ignoring case. Its file is that name in lower case (`requestDiscount` is `requestdiscount.yaml`). The file holds `name`, `description`, `entity_id`, `collection_id` in a folder, `type`, the definition map and `serdes/meta`, and none of `query`, `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`, which Metabase refuses.
+Its `name` starts with a letter and holds only letters, digits and underscores, since a data app's generated types use it as a key. Its file is that name in lower case (`requestDiscount` is `requestdiscount.yaml`), so the HTTP actions of one app have names that differ beyond case. The file holds `name`, `description`, `entity_id`, `collection_id`, `type`, the definition map and `serdes/meta`, and none of `query`, `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`, `model_id` or `public_uuid`, which Metabase refuses.
 
-A data app runs an HTTP action for a viewer only when the action's `entity_id` is in the app's `allowed_http_actions` (see Data App) and one of the viewer's groups can read the action's collection, or the data actions root for an action there. Those permissions are instance configuration and aren't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
+A data app runs the HTTP actions in its own collection for anyone who can open the app, and no other app runs them. Who can open the app is instance configuration and isn't part of the representation. Metabase removed the old action type `http`, and an import skips a file of it.
 
 Secrets and variables belong to a service and are instance configuration: an HTTP action's `{{secrets.*}}` and `{{variables.*}}` placeholders name those of its service, and no file holds their values, so a file carries no credential. An action sends a secret only in a header: Metabase refuses a `{{secrets.*}}` in its `path`, `query` or `body`, on import too, since a service can keep those where others read them (see [Service](#service) for how secrets and variables differ).
 
@@ -2379,7 +2379,7 @@ Secrets and variables belong to a service and are instance configuration: an HTT
 | `entity_id` | string | Yes | NanoID identifier |
 | `type` | string | Yes | `"query"`, `"implicit"` or `"http_action"` |
 | `serdes/meta` | array | Yes | Identity path with `model: Action` |
-| `collection_id` | string | No | Collection FK (entity_id); `null`/omitted for the data actions root. An action without a model goes only in the data actions root, a data actions collection, or, for an implicit action on a table, a data app's collection; an action with a model is always in its model's collection. An HTTP action goes only in the data actions root or a data actions collection |
+| `collection_id` | string | No | Collection FK (entity_id); `null`/omitted for the data actions root. An action without a model goes only in the data actions root, a data actions collection, or, for an implicit action on a table or an HTTP action, a data app's collection; an action with a model is always in its model's collection. An HTTP action always has one: its data app's collection |
 | `model_id` | string | No | **Deprecated.** Card FK (entity_id) of the model the action is attached to. Omit it, or leave it `null`; an implicit action without one names its table instead |
 | `query` | array | No | `[{database_id, dataset_query}]` when `type` is `query`, otherwise `[]`. `database_id` is a Database FK that Metabase derives from `dataset_query` on import, so omit it when authoring; `dataset_query` is a [Native Query](#native-query) whose template tags the parameters target |
 | `implicit` | array | No | `[{kind, table_id}]` when `type` is `implicit`, otherwise `[]`. `kind`: `row/create`, `row/update`, `row/delete`, `bulk/create`, `bulk/update`, `bulk/delete`. `table_id` is a Table FK `[database, schema, table]`, required without a `model_id`, omitted or `null` with one; the table must have exactly one primary key, and be published to the Library for an action in a data app's collection; a table missing on import is created as a stub |
@@ -2437,23 +2437,13 @@ The schema can't check the rules of `cache` that need the service, which Metabas
 
 A path is `a.b`, `a[0]` or `a['x.y']`, with no filters or wildcards. A name of digits only needs brackets: `errors[0]`, not `errors.0`.
 
-**A data actions folder** (`collections/data_actions/crm.yaml`):
-
-```yaml
-name: CRM
-namespace: data-actions
-entity_id: cRmAcTiOnS0ExAmPlE0x1
-serdes/meta:
-- model: Collection
-```
-
-**HTTP action in that folder** (`collections/data_actions/crm/requestdiscount.yaml`), an action of the service `services/crm.yaml` (see [Service](#service)):
+**HTTP action in a data app's collection** (`collections/data_apps/data_app__order_desk/requestdiscount.yaml`), an action of the service `services/crm.yaml` (see [Service](#service)):
 
 ```yaml
 name: requestDiscount
 description: Send a discount request to the CRM for approval
 entity_id: 2cfpNUk0Pb5sItOz4jVAg
-collection_id: cRmAcTiOnS0ExAmPlE0x1
+collection_id: dApPcOlLeCtIoN0ExAmP1
 type: http_action
 http_action:
   service: cRmSeRvIcE0ExAmPlE0x1
@@ -2498,14 +2488,15 @@ serdes/meta:
 - model: Action
 ```
 
-**HTTP action that reads GraphQL** (`collections/data_actions/listprojects.yaml`), of the Linear service that Metabase ships: a `graphql` body, the default failure condition listed out, and a cache of a minute, lower than the service's five. See also `collections/data_actions/crm/getdeal.yaml` for a cached `GET`, and `collections/data_actions/echotypes.yaml` for every parameter type.
+**HTTP action that reads GraphQL** (`collections/data_apps/data_app__order_desk/listprojects.yaml`), of the Linear service that Metabase ships: a `graphql` body, the default failure condition listed out, and a cache of a minute, lower than the service's five. See also `getdeal.yaml` in that collection for a cached `GET`, and `echotypes.yaml` for every parameter type.
 
-**HTTP action of a service that Metabase ships** (`collections/data_actions/posttoslack.yaml`, at the data actions root): it names the Slack service by its fixed entity id, and the service sends the bot token and fails on Slack's `200 {ok: false, error}`:
+**HTTP action of a service that Metabase ships** (`collections/data_apps/data_app__order_desk/posttoslack.yaml`): it names the Slack service by its fixed entity id, and the service sends the bot token and fails on Slack's `200 {ok: false, error}`:
 
 ```yaml
 name: postToSlack
 description: Post a message to the support channel
 entity_id: sLaCkPoStMeSsAgE0ExA1
+collection_id: dApPcOlLeCtIoN0ExAmP1
 type: http_action
 http_action:
   service: IV7OKnQHmFV6Q2_ugBPA_
@@ -3424,12 +3415,10 @@ data_apps/
     ├── data_app.yaml                   # Manifest (see below)
     └── dist/index.js                   # Built bundle, at the manifest's `path`
 collections/
-├── data_actions/
-│   └── {slug}.yaml                     # The HTTP actions the manifest's `allowed_http_actions` lists, at the root or in a collection's folder (see Action)
 └── data_apps/
     ├── {collection_slug}.yaml          # The app's collection, named in the manifest's `collection`
     └── {collection_slug}/
-        └── {slug}.yaml                 # The saved questions and query actions the app runs
+        └── {slug}.yaml                 # The saved questions and actions the app runs
 ```
 
 `{app_slug}` — the directory's name — is the app's slug, the manifest's `slug`, used verbatim as its URL: lowercase letters and numbers separated by single dashes (`sales-dashboard`), and neither `repo-status` nor `sandbox-host`, which collide with Metabase's own routes.
@@ -3450,16 +3439,15 @@ collections/
 | `version` | integer | No | The data app contract version the app was built for: a positive integer, `1` when absent. An app below the version the instance supports is marked outdated and not served |
 | `description` | string | No | One-line summary, at most 255 characters |
 | `allowed_hosts` | array | No | Origins the app may call with `fetch`: a scheme and host, with an optional `*.` subdomain wildcard and port, and no path (e.g., `https://api.example.com`, `https://*.internal.example.com`). Every other origin is blocked |
-| `allowed_http_actions` | array | No | Entity ids (NanoIDs) of the HTTP actions the app may call, each once; a call to an HTTP action it doesn't list is refused, and a listed action runs only for a viewer whose groups can read its collection. Only HTTP actions are listed: the app runs the implicit actions in its own collection without them, as before. An id need not name an action of the instance, and an import keeps unknown ones. The export writes the list sorted in byte order, so write it sorted or the first pull shows the app as changed. An empty list is not written |
 | `serdes/meta` | array | Yes | Identity path with `model: DataApp` |
 
 ### The app's collection
 
-The app's collection holds the questions and query actions the app runs; the app's viewers are granted access to this collection only. Each file is an ordinary [Collection](#collection), [Card](#card), or [Action](#action). Metabase enforces these rules through the API, the CLI, or a load: the collection's when an app takes it and on every later change, and those of its cards and actions on every write to a `data-apps` collection.
+The app's collection holds the questions and actions the app runs; the app's viewers are granted access to this collection only. Each file is an ordinary [Collection](#collection), [Card](#card), or [Action](#action). Metabase enforces these rules through the API, the CLI, or a load: the collection's when an app takes it and on every later change, and those of its cards and actions on every write to a `data-apps` collection.
 
 - **The collection** has `namespace: data-apps` and is a root collection: no `parent_id`, `type`, `authority_level`, `personal_owner_id`, or `archive_operation_id`, and not archived or a sample. It may be remote-synced. It belongs to one app only, and holds only cards and actions: no collection, dashboard, or document.
 - **Cards** in it are a `question` or `metric` with a `dataset_query` on a database, not in a dashboard or document, and not archived, public, or embedded. The query is MBQL, not native, and has no source card. Every table it reads is published to the Library: its source table, its joins, the tables it reaches through a foreign key, the tables behind its segments and measures, and the tables of its remapped columns. A load does not check the tables; the next update that touches the card's query, settings, parameters, type, collection or sharing does. Its `metric` aggregations name metrics in the Library's Metrics collection, and its other references, such as a parameter's value source, name only cards in the app's collection.
-- **Actions** in it are `query` actions that belong to no model, are not archived or public, take no parameter values from a card, and read no card outside the app's collection.
+- **Actions** in it are implicit actions on a table and HTTP actions (see [Action](#action)) that belong to no model, are not archived or public, and take no parameter values from a card.
 
 The app's collection is remote-synced content like the rest of the repository: a pull loads the files that changed, deletes a card or action whose file is gone, and puts back what was changed in Metabase; an export writes the collection and what it holds under `collections/data_apps/`, like any collection of a namespace. A file that breaks these rules fails the pull at that file; files loaded before it stay loaded. A file whose `entity_id` belongs to a card or action elsewhere moves it into the app's collection, as a pull moves any synced entity.
 
@@ -3479,9 +3467,6 @@ collection: dApPcOlLeCtIoN0ExAmP1
 entity_id: dApPmAnIfEsT000ExAmP1
 allowed_hosts:
 - https://api.example.com
-allowed_http_actions:
-- 2cfpNUk0Pb5sItOz4jVAg
-- sLaCkPoStMeSsAgE0ExA1
 serdes/meta:
 - model: DataApp
 ```
