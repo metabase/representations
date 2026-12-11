@@ -1,0 +1,22 @@
+name: Sample Database checks
+entity_id: UMNMasz7uP67TJtvGehP6
+creator_id: admin@example.com
+description: Every example test
+members:
+- test_type: transform
+  test_entity_id: aRvM7DLesF1fOV4kRHidq
+  position: 0
+- test_type: card
+  test_entity_id: J_9YRVtYyLLS3KU_T9n2r
+  position: 1
+- test_type: segment
+  test_entity_id: iNsXAbyAtAXP_PuT_8Vyq
+  position: 2
+- test_type: measure
+  test_entity_id: CDOz-ovI_vWpC3Oyop9d3
+  position: 3
+- test_type: action
+  test_entity_id: SMD9_E5veWWb-Nrb1uv8s
+  position: 4
+serdes/meta:
+- model: TestSuite

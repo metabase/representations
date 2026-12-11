@@ -1,0 +1,30 @@
+name: Discounts one order
+entity_id: SMD9_E5veWWb-Nrb1uv8s
+action_id: NJksetfXk2oh530o3RD_5
+creator_id: admin@example.com
+parameters:
+  discount: 5
+  order_id: 1
+inputs:
+- table:
+    name: ORDERS
+  format: rows
+  columns:
+  - name: ID
+    cast_type: INTEGER
+  - name: DISCOUNT
+    cast_type: REAL
+  rows:
+  - ID: 1
+    DISCOUNT: null
+  - ID: 2
+    DISCOUNT: null
+expectations:
+- type: empty
+  name: order 1 has the discount
+  sql: SELECT ID FROM ORDERS WHERE ID = 1 AND (DISCOUNT IS NULL OR DISCOUNT <> 5)
+- type: empty
+  name: order 2 is unchanged
+  sql: SELECT ID FROM ORDERS WHERE ID = 2 AND DISCOUNT IS NOT NULL
+serdes/meta:
+- model: ActionTest
