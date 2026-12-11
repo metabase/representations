@@ -28,8 +28,8 @@ properties:
       - array
       - "null"
     description: >
-      The tests in the suite, in the order they run. A test may be a member
-      at most once.
+      The tests in the suite. Each member's position sets the order they run
+      in. A test may be a member at most once.
     items:
       $ref: "#/$defs/member"
   created_at:

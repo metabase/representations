@@ -544,6 +544,33 @@ describe("validateSchema", () => {
       ])("accepts %s", (_, transformTest) => {
         expect(validateTransformTest(transformTest).failed).toBe(0);
       });
+
+      it.each([
+        [
+          "an input without a format",
+          {
+            ...example,
+            inputs: [(({ format: _format, ...input }) => input)(rowsInput)],
+          },
+          ["must have required property 'format'"],
+        ],
+        [
+          "an expectation without a type",
+          {
+            ...example,
+            expectations: [(({ type: _type, ...e }) => e)(empty)],
+          },
+          ["must have required property 'type'"],
+        ],
+      ])(
+        "reports only the missing key for %s",
+        (_, transformTest, messages) => {
+          const [result] = validateTransformTest(transformTest).results;
+          expect(
+            result.status === "fail" ? result.errors.map((e) => e.message) : [],
+          ).toEqual(messages);
+        },
+      );
     });
 
     describe("data tests", () => {

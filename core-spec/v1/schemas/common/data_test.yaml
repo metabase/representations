@@ -77,6 +77,8 @@ $defs:
           - fixture
     allOf:
       - if:
+          required:
+            - format
           properties:
             format: { const: rows }
         then:
@@ -90,6 +92,8 @@ $defs:
             columns: { $ref: "#/$defs/columns" }
             rows: { $ref: "#/$defs/rows" }
       - if:
+          required:
+            - format
           properties:
             format: { const: sql }
         then:
@@ -101,6 +105,8 @@ $defs:
             table: { $ref: "#/$defs/table" }
             sql: { $ref: "#/$defs/non_blank_string" }
       - if:
+          required:
+            - format
           properties:
             format: { const: fixture }
         then:
@@ -117,8 +123,9 @@ $defs:
   inputs:
     type: array
     description: >
-      Test data for the tables the entity under test reads. Every table it
-      reads needs one, and an input for a table it does not read is refused.
+      Test data for the tables the entity under test reads, and for the tables
+      an action writes. Each of those tables needs one; a transform's target
+      table needs none. An input for any other table is refused.
     items:
       $ref: "#/$defs/input"
 
@@ -141,6 +148,8 @@ $defs:
         $ref: "#/$defs/non_blank_string"
     allOf:
       - if:
+          required:
+            - type
           properties:
             type: { const: equals }
         then:
@@ -154,6 +163,8 @@ $defs:
                 - sql
           allOf:
             - if:
+                required:
+                  - format
                 properties:
                   format: { const: rows }
               then:
@@ -168,6 +179,8 @@ $defs:
                   columns: { $ref: "#/$defs/columns" }
                   rows: { $ref: "#/$defs/rows" }
             - if:
+                required:
+                  - format
                 properties:
                   format: { const: sql }
               then:
@@ -180,6 +193,8 @@ $defs:
                   format: true
                   sql: { $ref: "#/$defs/non_blank_string" }
       - if:
+          required:
+            - type
           properties:
             type: { const: empty }
         then:

@@ -4,7 +4,7 @@ description: >
   A test of a measure: inputs that stand in for its table, and expectations
   checked against the measure's value. Stored next to its measure, in a folder
   named after the measure's file:
-  databases/{db}/schemas/{schema}/tables/{table}/measures/{measure_slug}/.
+  databases/{db}/[schemas/{schema}/]tables/{table}/measures/{measure_slug}/.
 type: object
 required:
   - name

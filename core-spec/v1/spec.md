@@ -1,6 +1,6 @@
 # Metabase Representation Format
 
-**Version:** 1.7.0
+**Version:** 1.8.0
 
 ## Overview
 
@@ -97,7 +97,7 @@ serdes/meta:
 
 **Important:** Metabase ignores directory structure when importing — all collection relationships are determined solely by each entity's `collection_id` field. The layout below is how Metabase represents user content when exporting; it mirrors the collection hierarchy on disk for readability, but only `collection_id` is authoritative.
 
-Metabase only checks for importable YAML files in these top-level directories: `actions/`, `collections/`, `databases/` (segments and measures and their tests, plus each Library-published table's metadata, which this spec doesn't cover), `data_test_fixtures/`, `python_libraries/` (also accepted as `python-libraries/`), `test_suites/`, `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. Files outside these directories are ignored during import.
+Metabase only checks for importable YAML files in these top-level directories: `actions/`, `collections/`, `databases/` (segments and measures and their tests, plus each Library-published table's metadata, which this spec doesn't cover), `data_test_fixtures/`, `python_libraries/` (also accepted as `python-libraries/`), `test_suites/`, `transforms/`, and `glossary/` (glossary terms, which this spec doesn't cover), plus each data app's `data_apps/<slug>/data_app.yaml` and each custom viz plugin's `custom_viz_plugins/<directory>/custom_viz_plugin.yaml`. It also reads `channels/`, `embedding_themes/`, `metabots/`, `osi_ai_context/` and `snippets/`, whose files this spec doesn't cover. Files outside these directories are ignored during import.
 
 Collections are organized by namespace. The `main` namespace holds regular content (cards, dashboards, etc.), `snippets` holds SQL snippet collections, `transforms` holds transform entities, `data_actions` holds the `data-actions` namespace, its root and collections of query actions without a model (see Action), and `data_apps` holds the `data-apps` namespace, the collections of data apps (see Data App). Subcollections must set `parent_id` to the entity_id of their parent collection. All entity types within a collection are stored flat in the same folder — there are no `cards/`, `dashboards/` subdirectories.
 
@@ -123,7 +123,9 @@ export-root/
 │   │   └── {collection_slug}/              # The saved questions and query actions it runs
 │   │       └── {slug}.yaml
 │   ├── data_actions/                       # `data-actions` namespace: query actions without a model
-│   │   └── {slug}.yaml
+│   │   ├── {slug}.yaml
+│   │   └── {slug}/                         # The action's tests (see Data Tests)
+│   │       └── {test_slug}.yaml
 │   ├── main/                               # Main namespace (regular content)
 │   │   ├── {slug}.yaml                     # Entities in root collection
 │   │   ├── {collection_slug}.yaml          # Collection definition (sibling of its folder)
@@ -164,9 +166,13 @@ export-root/
 │           └── {table_slug}/
 │               ├── {table_slug}.yaml
 │               ├── segments/
-│               │   └── {slug}.yaml
+│               │   ├── {slug}.yaml
+│               │   └── {slug}/         # The segment's tests
+│               │       └── {test_slug}.yaml
 │               └── measures/
-│                   └── {slug}.yaml
+│                   ├── {slug}.yaml
+│                   └── {slug}/         # The measure's tests
+│                       └── {test_slug}.yaml
 ├── data_test_fixtures/                     # Test fixtures (see Data Tests)
 │   └── {slug}.yaml
 ├── python_libraries/
@@ -3094,22 +3100,9 @@ A job can reference multiple tags. Transforms tagged with any of the job's tags 
 
 ### TransformTest
 
-A transform test runs a transform against test data and checks its output. Its `inputs` stand in for the tables the transform reads, and its `expectations` are checked against the table it writes. A test is stored next to its transform, in a folder named after the transform's file: `collections/transforms/{transform_slug}/{test_slug}.yaml`.
+A transform test runs a transform against test data and checks its output. Its `inputs` stand in for the tables the transform reads, and its `expectations` are checked against the table it writes. A test is stored next to its transform, in a folder named after the transform's file: `collections/transforms/.../{transform_slug}/{test_slug}.yaml`.
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `name` | string | Yes | Test name |
-| `entity_id` | string | Yes | NanoID identifier |
-| `transform_id` | string | Yes | Transform FK (entity_id of the transform under test) |
-| `creator_id` | string | Yes | User FK (email) |
-| `inputs` | array | Yes | Test data for the tables the transform reads (see below) |
-| `expectations` | array | Yes | Checks on the transform's output (see below) |
-| `serdes/meta` | array | Yes | Identity path with `model: TransformTest` |
-| `description` | string | No | Description |
-| `now` | string | No | The moment the transform reads as the current time when a test run compiles it (see Data Tests) |
-| `created_at` | string | No | ISO 8601 timestamp |
-
-`inputs` and `expectations` are described under [Data Tests](#data-tests). Every table the transform reads needs an input, and an input for a table it does not read is refused when the test runs. SQL in inputs and expectations names tables by their real names, including the transform's target table; the test run rewrites them to temporary tables.
+A TransformTest has the fields of every data test (see [Data Tests](#data-tests)), with `transform_id`. Expectation SQL names the transform's output by its target table's real name.
 
 ```yaml
 name: 'Product Revenue Report: category totals'
@@ -3198,11 +3191,11 @@ serdes/meta:
 
 ## Data Tests
 
-A data test runs one entity (its subject) against test data and checks the result. Each input stands in for a table the subject reads, and each expectation is checked after the subject runs. There is one test type per subject type:
+A data test runs one entity (its subject) against test data and checks the result. Each input stands in for a table the subject reads or an action writes, and each expectation is checked after the subject runs. There is one test type per subject type:
 
 | Entity | Subject | Subject FK | Stored at | Expectations read |
 |--------|---------|------------|-----------|-------------------|
-| TransformTest | Transform | `transform_id` | `collections/transforms/{transform_slug}/{test_slug}.yaml` (see [TransformTest](#transformtest)) | The transform's target table, by its real name |
+| TransformTest | Transform | `transform_id` | `collections/transforms/.../{transform_slug}/{test_slug}.yaml`, beside the transform's file | The transform's target table, by its real name |
 | CardTest | Card | `card_id` | `{card_folder}/{card_slug}/{test_slug}.yaml`, beside the card's file | The card's results, as `{{output}}` |
 | SegmentTest | Segment | `segment_id` | `.../tables/{table}/segments/{segment_slug}/{test_slug}.yaml` | The rows of the table that match the segment's filter, as `{{output}}` |
 | MeasureTest | Measure | `measure_id` | `.../tables/{table}/measures/{measure_slug}/{test_slug}.yaml` | The measure's value, as `{{output}}`: one row with one column, `result` |
@@ -3220,7 +3213,7 @@ Every data test has these fields:
 | `entity_id` | string | Yes | NanoID identifier |
 | subject FK | string | Yes | `transform_id`, `card_id`, `segment_id`, `measure_id` or `action_id`: the subject's entity_id |
 | `creator_id` | string | Yes | User FK (email) |
-| `inputs` | array | Yes | Test data for the tables the subject reads (see below) |
+| `inputs` | array | Yes | Test data for the tables the subject reads or an action writes (see below) |
 | `expectations` | array | Yes | Checks made after the subject runs (see below) |
 | `serdes/meta` | array | Yes | Identity path with the test's model |
 | `description` | string | No | Description |
@@ -3230,7 +3223,7 @@ Every data test has these fields:
 
 ### Inputs
 
-Each entry in `inputs` replaces one table the subject reads. Every table the subject reads needs an input, and an input for a table it does not read is refused when the test runs.
+Each entry in `inputs` replaces one table. Every table the subject reads needs an input, and so does every table an action writes; a transform's target table needs none. An input for any other table is refused when the test runs.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -3250,7 +3243,7 @@ Each entry in `expectations` is a check named uniquely within the test:
 | `equals` | `name`, `format`, and `columns` + `rows` (`format: rows`) or `sql` (`format: sql`) | The output, read over the given columns, holds exactly the given rows: order is ignored, duplicates count, and columns not given are not compared |
 | `empty` | `name`, `sql` | The query returns no rows |
 
-SQL in inputs and expectations names tables by their real names; the test run rewrites them to temporary tables. No other keys are accepted in an input, a column, a table or an expectation.
+SQL in expectations names tables by their real names; the test run rewrites them to the test's temporary tables. SQL in an input runs as written against the subject's database and reads its real tables. No other keys are accepted in an input, a column, a table or an expectation.
 
 ### CardTest
 
@@ -3278,7 +3271,7 @@ serdes/meta:
 
 ### SegmentTest
 
-A test of a segment. Expectation SQL reads the rows of the segment's table that match its filter as `{{output}}`. A MeasureTest has the same fields, with `measure_id`; its `{{output}}` is one row with one column, `result`.
+A test of a segment. Expectation SQL reads the rows of the segment's table that match its filter as `{{output}}`.
 
 ```yaml
 name: Keeps orders over 50
@@ -3310,6 +3303,33 @@ expectations:
   - ID: 2
 serdes/meta:
 - model: SegmentTest
+```
+
+### MeasureTest
+
+A test of a measure. Expectation SQL reads the measure's value as `{{output}}`: one row with one column, `result`.
+
+```yaml
+name: Counts every order
+entity_id: CDOz-ovI_vWpC3Oyop9d3
+measure_id: DBap2523KuN4Lt-cYrUjF
+creator_id: admin@example.com
+inputs:
+- table:
+    name: ORDERS
+  format: fixture
+  fixture_id: WFO0eULl6YVQa0g0XHt3B
+expectations:
+- type: equals
+  name: three orders
+  format: rows
+  columns:
+  - name: result
+    cast_type: BIGINT
+  rows:
+  - result: 3
+serdes/meta:
+- model: MeasureTest
 ```
 
 ### ActionTest
@@ -3362,6 +3382,7 @@ Rows for one table, which any number of tests use as the data of an input (`form
 | `columns` | array | Yes | At least one column: `name` and `cast_type` |
 | `rows` | array | Yes | Rows keyed by column name; each row carries exactly the declared columns |
 | `serdes/meta` | array | Yes | Identity path with `model: TestFixture` |
+| `created_at` | string | No | ISO 8601 timestamp |
 
 ```yaml
 name: Three orders
@@ -3405,13 +3426,14 @@ A named list of tests that run together, in order. Stored in `test_suites/{suite
 | `creator_id` | string | Yes | User FK (email) |
 | `serdes/meta` | array | Yes | Identity path with `model: TestSuite` |
 | `description` | string | No | Description |
-| `members` | array | No | The tests, in run order (see below) |
+| `members` | array | No | The tests (see below); each member's `position` sets the order they run in |
+| `created_at` | string | No | ISO 8601 timestamp |
 
-Each member names a test by its type and entity_id. The test need not exist on the importing instance. A test may be a member at most once.
+Each member names a test by its type and entity_id. The test need not exist on the importing instance, and its type may be one that instance does not know. A test may be a member at most once.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `test_type` | string | Yes | `"transform"`, `"card"`, `"segment"`, `"measure"` or `"action"` |
+| `test_type` | string | Yes | The test's type: `"transform"`, `"card"`, `"segment"`, `"measure"` or `"action"` in Metabase 66 |
 | `test_entity_id` | string | Yes | entity_id of the test |
 | `position` | integer | Yes | The member's place in the run order |
 
@@ -3680,6 +3702,9 @@ serdes/meta:
 
 ## Version History
 
+- **1.8.0**: Data tests
+  - New `CardTest`, `SegmentTest`, `MeasureTest` and `ActionTest` entities, each stored in a folder named after its subject's file, and `TestFixture` and `TestSuite` in the new top-level `data_test_fixtures/` and `test_suites/` directories
+  - `TransformTest` accepts `format: fixture` inputs and `now`
 - **1.7.0**: Custom Viz Plugin
   - New `CustomVizPlugin` entity at `custom_viz_plugins/{directory}/custom_viz_plugin.yaml`, keyed by `identifier` rather than `entity_id`, with its bundle unpacked beside it and listed under `files`
   - The validator reports warnings, which don't fail a file; it warns about a plugin directory that isn't its slugified identifier
