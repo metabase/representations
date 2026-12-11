@@ -1,0 +1,28 @@
+name: Three orders
+entity_id: WFO0eULl6YVQa0g0XHt3B
+creator_id: admin@example.com
+format: rows
+columns:
+- name: ID
+  cast_type: INTEGER
+- name: PRODUCT_ID
+  cast_type: INTEGER
+- name: TOTAL
+  cast_type: REAL
+- name: CREATED_AT
+  cast_type: TIMESTAMP
+rows:
+- ID: 1
+  PRODUCT_ID: 1
+  TOTAL: 10.0
+  CREATED_AT: '2026-01-05 10:00:00'
+- ID: 2
+  PRODUCT_ID: 2
+  TOTAL: 75.5
+  CREATED_AT: '2026-01-20 15:30:00'
+- ID: 3
+  PRODUCT_ID: 1
+  TOTAL: 120.0
+  CREATED_AT: '2026-02-02 09:15:00'
+serdes/meta:
+- model: TestFixture

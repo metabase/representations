@@ -26,6 +26,12 @@ This repository contains the specification and examples for the Metabase Represe
 | TransformTag    | Label for categorizing transforms (built-in or custom)                                           |
 | TransformJob    | Scheduled job that executes tagged transforms                                                    |
 | TransformTest   | Test data for a transform's input tables and checks on its output                                |
+| CardTest        | Test data for a card's input tables and checks on its results                                    |
+| SegmentTest     | Test data for a segment's table and checks on the rows it keeps                                  |
+| MeasureTest     | Test data for a measure's table and checks on its value                                          |
+| ActionTest      | Test data for the tables a query action changes, its parameters, and checks after it runs        |
+| TestFixture     | Rows for one table that data tests share as input data                                           |
+| TestSuite       | Named, ordered list of data tests that run together                                              |
 | PythonLibrary   | Shared Python source file available to Python transforms                                         |
 | CustomVizPlugin | Installed custom visualization: a built bundle cards render with `display: custom:<identifier>`  |
 

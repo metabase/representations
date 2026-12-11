@@ -71,6 +71,8 @@ describe("validateSchema", () => {
         "custom_viz_plugin.yaml",
       ],
       ["actions", ["actions"], "broken.yaml"],
+      ["test fixtures", ["data_test_fixtures"], "broken.yaml"],
+      ["test suites", ["test_suites"], "broken.yaml"],
     ])("validates %s", (_, dirs, file) => {
       mkdirSync(join(workdir, ...dirs), { recursive: true });
       writeFileSync(join(workdir, ...dirs, file), "name: Broken\n");
@@ -434,6 +436,11 @@ describe("validateSchema", () => {
 
       const [rowsInput, sqlInput] = example.inputs;
       const [equals, empty] = example.expectations;
+      const fixtureInput = {
+        table: sqlInput.table,
+        format: "fixture",
+        fixture_id: "fXtrOrdersTwoRowsxx01",
+      };
 
       it("accepts the example", () => {
         expect(validateTransformTest(example).failed).toBe(0);
@@ -495,13 +502,32 @@ describe("validateSchema", () => {
             expectations: [(({ name: _name, ...e }) => e)(empty)],
           },
         ],
+        [
+          "a fixture input without its fixture",
+          {
+            ...example,
+            inputs: [{ table: sqlInput.table, format: "fixture" }],
+          },
+        ],
+        [
+          "a fixture input with rows",
+          {
+            ...example,
+            inputs: [{ ...fixtureInput, rows: [] }],
+          },
+        ],
+        [
+          "a now YAML reads as a date",
+          { ...example, now: new Date("2026-10-13T00:00:00Z") },
+        ],
       ])("rejects a transform test with %s", (_, transformTest) => {
         expect(validateTransformTest(transformTest).failed).toBe(1);
       });
 
-      it("accepts an equals expectation over a SQL query", () => {
-        expect(
-          validateTransformTest({
+      it.each([
+        [
+          "an equals expectation over a SQL query",
+          {
             ...example,
             expectations: [
               {
@@ -511,9 +537,143 @@ describe("validateSchema", () => {
                 sql: "SELECT 'Gadget' AS CATEGORY",
               },
             ],
-          }).failed,
-        ).toBe(0);
+          },
+        ],
+        ["an input from a fixture", { ...example, inputs: [fixtureInput] }],
+        ["a now", { ...example, now: "2026-10-13T00:00:00Z" }],
+      ])("accepts %s", (_, transformTest) => {
+        expect(validateTransformTest(transformTest).failed).toBe(0);
       });
+    });
+
+    describe("data tests", () => {
+      const ORDERS = join("databases", "sample_database", "tables", "orders");
+      const paths = {
+        card: join(
+          "collections",
+          "main",
+          "queries",
+          "basic_aggregations",
+          "one_row_per_month.yaml",
+        ),
+        segment: join(
+          ORDERS,
+          "segments",
+          "large_orders",
+          "keeps_orders_over_50.yaml",
+        ),
+        measure: join(
+          ORDERS,
+          "measures",
+          "order_count",
+          "counts_every_order.yaml",
+        ),
+        action: join(
+          "collections",
+          "data_actions",
+          "apply_discount",
+          "discounts_one_order.yaml",
+        ),
+        fixture: join("data_test_fixtures", "three_orders.yaml"),
+        suite: join("test_suites", "sample_database_checks.yaml"),
+      };
+      type Kind = keyof typeof paths;
+
+      // Example data tests are YAML maps.
+      const example = (kind: Kind): Record<string, any> =>
+        yaml.load(readFileSync(join(EXAMPLES, paths[kind]), "utf8")) as Record<
+          string,
+          any
+        >;
+
+      const validate = (kind: Kind, entity: Record<string, any>) => {
+        const file = join(workdir, paths[kind]);
+        mkdirSync(join(file, ".."), { recursive: true });
+        writeFileSync(file, yaml.dump(entity));
+        return validateSchema({ folder: workdir });
+      };
+
+      const without = (entity: Record<string, any>, key: string) =>
+        Object.fromEntries(Object.entries(entity).filter(([k]) => k !== key));
+
+      it.each(Object.keys(paths) as Kind[])(
+        "accepts the %s example",
+        (kind) => {
+          expect(validate(kind, example(kind)).failed).toBe(0);
+        },
+      );
+
+      it.each([
+        ["card", "no card", without(example("card"), "card_id")],
+        ["segment", "no segment", without(example("segment"), "segment_id")],
+        ["measure", "no measure", without(example("measure"), "measure_id")],
+        ["action", "no action", without(example("action"), "action_id")],
+        [
+          "card",
+          "a now without an offset",
+          { ...example("card"), now: "2026-03-01T00:00:00" },
+        ],
+        [
+          "action",
+          "a parameter value that is a list",
+          { ...example("action"), parameters: { order_id: [1, 2] } },
+        ],
+        ["fixture", "no columns", without(example("fixture"), "columns")],
+        [
+          "fixture",
+          "a format other than rows",
+          { ...example("fixture"), format: "sql" },
+        ],
+        [
+          "suite",
+          "a member without a position",
+          {
+            ...example("suite"),
+            members: [without(example("suite").members[0], "position")],
+          },
+        ],
+        [
+          "suite",
+          "a member with an unknown key",
+          {
+            ...example("suite"),
+            members: [{ ...example("suite").members[0], test_id: 1 }],
+          },
+        ],
+      ] as [Kind, string, Record<string, any>][])(
+        "rejects the %s example with %s",
+        (kind, _, entity) => {
+          expect(validate(kind, entity).failed).toBe(1);
+        },
+      );
+
+      it.each([
+        [
+          "an action test without parameters",
+          "action",
+          { ...example("action"), parameters: null },
+        ],
+        [
+          "a suite without members",
+          "suite",
+          without(example("suite"), "members"),
+        ],
+        [
+          "a suite member of a test type Metabase may add later",
+          "suite",
+          {
+            ...example("suite"),
+            members: [
+              { ...example("suite").members[0], test_type: "dashboard" },
+            ],
+          },
+        ],
+      ] as [string, Kind, Record<string, any>][])(
+        "accepts %s",
+        (_, kind, entity) => {
+          expect(validate(kind, entity).failed).toBe(0);
+        },
+      );
     });
 
     describe("serdes/meta", () => {

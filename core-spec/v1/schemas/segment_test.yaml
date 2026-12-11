@@ -1,0 +1,59 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: SegmentTest
+description: >
+  A test of a segment: inputs that stand in for its table, and expectations
+  checked against the rows the segment keeps. Stored next to its segment, in a
+  folder named after the segment's file:
+  databases/{db}/schemas/{schema}/tables/{table}/segments/{segment_slug}/.
+type: object
+required:
+  - name
+  - entity_id
+  - segment_id
+  - creator_id
+  - inputs
+  - expectations
+  - serdes/meta
+properties:
+  name:
+    $ref: "common/data_test.yaml#/$defs/non_blank_string"
+    description: Test name
+  entity_id:
+    $ref: "common/id.yaml#/$defs/entity_id"
+  segment_id:
+    description: Segment FK (entity_id of the segment under test)
+    $ref: "common/id.yaml#/$defs/entity_id"
+  creator_id:
+    $ref: "common/id.yaml#/$defs/user_id"
+  description:
+    type:
+      - string
+      - "null"
+    description: Human-readable description
+  now:
+    $ref: "common/data_test.yaml#/$defs/now"
+  inputs:
+    $ref: "common/data_test.yaml#/$defs/inputs"
+  expectations:
+    $ref: "common/data_test.yaml#/$defs/expectations"
+  created_at:
+    type: string
+    description: ISO 8601 timestamp
+    format: date-time
+  serdes/meta:
+    type: array
+    description: Identity path for serialization
+    items:
+      type: object
+      required:
+        - model
+      properties:
+        id:
+          type: string
+          description: Entity identifier (matches entity_id)
+        label:
+          type: string
+          description: Slugified name
+        model:
+          type: string
+          const: SegmentTest
