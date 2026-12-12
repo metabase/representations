@@ -385,6 +385,16 @@ describe("validateSchema", () => {
           "a query action without its query",
           { ...example("apply_discount.yaml"), query: [] },
         ],
+        [
+          "a query action with an HTTP action's definition",
+          {
+            ...example("apply_discount.yaml"),
+            http_action: {
+              service: "cRmSeRvIcE0ExAmPlE0x1",
+              request: { method: "GET" },
+            },
+          },
+        ],
       ])("rejects an action with %s", (_, action) => {
         expect(validateAction(action).failed).toBe(1);
       });
@@ -404,6 +414,600 @@ describe("validateSchema", () => {
         ],
       ])("accepts %s", (_, action) => {
         expect(validateAction(action).failed).toBe(0);
+      });
+    });
+
+    describe("HTTP actions", () => {
+      type Action = Record<string, unknown>;
+
+      const CRM = "cRmSeRvIcE0ExAmPlE0x1";
+
+      const APP_COLLECTION = [
+        "collections",
+        "data_apps",
+        "data_app__order_desk",
+      ];
+
+      const example = (file: string): Action =>
+        yaml.load(
+          readFileSync(join(EXAMPLES, ...APP_COLLECTION, file), "utf8"),
+        ) as Action; // Example actions are YAML maps.
+
+      const validateAction = (action: Action) => {
+        mkdirSync(join(workdir, ...APP_COLLECTION), { recursive: true });
+        writeFileSync(
+          join(workdir, ...APP_COLLECTION, "action.yaml"),
+          yaml.dump(action),
+        );
+        return validateSchema({ folder: workdir });
+      };
+
+      const without = (action: Action, key: string): Action => {
+        const { [key]: _removed, ...rest } = action;
+        return rest;
+      };
+
+      const withKeys = (keys: Action): Action => ({
+        ...example("requestdiscount.yaml"),
+        ...keys,
+      });
+
+      const withDefinition = (definition: Action): Action => {
+        const action = example("requestdiscount.yaml");
+        return {
+          ...action,
+          http_action: { ...(action.http_action as Action), ...definition },
+        };
+      };
+
+      const withResponse = (response: Action): Action =>
+        withDefinition({ response });
+
+      const withRequest = (request: Action, response = {}): Action => {
+        const action = example("whoami.yaml");
+        return {
+          ...action,
+          http_action: { ...(action.http_action as Action), request, response },
+        };
+      };
+
+      const withParameters = (parameters: Action[]): Action => ({
+        ...example("whoami.yaml"),
+        http_action: { service: CRM, parameters, request: { method: "GET" } },
+      });
+
+      const graphql = (body: Action) =>
+        withRequest({ method: "POST", body: { type: "graphql", ...body } });
+
+      it.each([
+        ["a creator", withKeys({ creator_id: "admin@example.com" })],
+        [
+          "the keys it has no use for, null",
+          withKeys({
+            model_id: null,
+            public_uuid: null,
+            parameter_mappings: null,
+            visualization_settings: null,
+          }),
+        ],
+        ["no path", withRequest({ method: "GET" })],
+        ["an empty path", withRequest({ method: "GET", path: "" })],
+        [
+          "a path with placeholders",
+          withRequest({ method: "GET", path: "/deals/{{params.id}}/@x" }),
+        ],
+        ["its own timeout", withRequest({ method: "GET", timeout_ms: 30000 })],
+        [
+          "a hidden parameter with a default",
+          withParameters([
+            { slug: "a", type: "string", hidden: true, default: "x" },
+          ]),
+        ],
+        [
+          "each kind of response path",
+          withResponse({
+            error_message: "errors[0]['detail.text']",
+            failure_when: [{ path: "[0].ok" }],
+            result: { a: { type: "json", path: "data['x.y'][2].z_1" } },
+          }),
+        ],
+        ["a cache", withResponse({ cache: { ttl_seconds: 3600 } })],
+        ["the lowest cache", withResponse({ cache: { ttl_seconds: 1 } })],
+        ["cache: false", withResponse({ cache: false })],
+        [
+          "a cache on a POST",
+          withRequest({ method: "POST" }, { cache: { ttl_seconds: 60 } }),
+        ],
+        ...["PUT", "PATCH", "DELETE"].map((method): [string, Action] => [
+          `cache: false on ${method}`,
+          withRequest({ method }, { cache: false }),
+        ]),
+        ["an empty failure_when", withResponse({ failure_when: [] })],
+        [
+          "every kind of failure condition",
+          withResponse({
+            failure_when: [
+              { path: "errors" },
+              { path: "ok", equals: false },
+              { path: "data", equals: { a: [1, "b", null] } },
+              { path: "data.x", equals: 0 },
+              { path: "data.projects", absent: true },
+            ],
+          }),
+        ],
+        ["a graphql body", graphql({ query: "{ a }" })],
+        [
+          "a graphql body with variables",
+          graphql({ query: "{ a }", variables: { n: "{{params.n}}" } }),
+        ],
+        [
+          "a graphql query with braces and escapes as text",
+          graphql({ query: "{ a(b: [[1]]) { c }}} \\{{x}}" }),
+        ],
+        [
+          "a GET with a none body",
+          withRequest({ method: "GET", body: { type: "none" } }),
+        ],
+        [
+          "list parameters with limits and an array default",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "integer", min: 1, max: 9 },
+              min_items: 0,
+              max_items: 1000,
+              default: [1, 2],
+            },
+            { slug: "b", type: "list", items: { type: "enum", values: ["x"] } },
+            {
+              slug: "c",
+              type: "list",
+              items: { type: "string", max_length: 5 },
+            },
+            { slug: "d", type: "list", items: { type: "datetime" } },
+          ]),
+        ],
+      ])("accepts an HTTP action with %s", (_, action) => {
+        expect(validateAction(action).failed).toBe(0);
+      });
+
+      it.each([
+        [
+          "top-level parameters",
+          withKeys({ parameters: [{ id: "deal_id", type: "number/=" }] }),
+        ],
+        ["empty top-level parameters", withKeys({ parameters: [] })],
+        ["empty parameter_mappings", withKeys({ parameter_mappings: [] })],
+        ["visualization_settings", withKeys({ visualization_settings: {} })],
+        ["a query", withKeys({ query: [] })],
+        ["an implicit definition", withKeys({ implicit: [] })],
+        [
+          "no collection",
+          without(example("requestdiscount.yaml"), "collection_id"),
+        ],
+        ["a null collection", withKeys({ collection_id: null })],
+        ["a model", withKeys({ model_id: "4eroqa4ZYl4WkNjP8XTvu" })],
+        [
+          "a public link",
+          withKeys({ public_uuid: "1d4e9fdf-49ae-4fbe-ae27-05e7c6a5cfe8" }),
+        ],
+        ["a name with a space", withKeys({ name: "Request discount" })],
+        ["a name that starts with a digit", withKeys({ name: "2fast" })],
+        [
+          "no service",
+          (() => {
+            const action = example("requestdiscount.yaml");
+            return {
+              ...action,
+              http_action: without(action.http_action as Action, "service"),
+            };
+          })(),
+        ],
+        [
+          "a service that isn't an entity id",
+          withDefinition({ service: "crm" }),
+        ],
+        ["secrets of its own", withDefinition({ secrets: ["crm_api_token"] })],
+        [
+          "variables of its own",
+          withDefinition({ variables: ["crm_base_url"] }),
+        ],
+        [
+          "a url, which its service has",
+          withRequest({ method: "GET", url: "https://x.example" }),
+        ],
+        [
+          "the identity, which only its service sets",
+          withRequest({ method: "GET", sign_identity: false }),
+        ],
+        ["a path without a slash", withRequest({ method: "GET", path: "x" })],
+        [
+          "a path that names another host",
+          withRequest({ method: "GET", path: "//evil.example/x" }),
+        ],
+        ["a path with a query", withRequest({ method: "GET", path: "/x?a=1" })],
+        [
+          "a path with a fragment",
+          withRequest({ method: "GET", path: "/x#a" }),
+        ],
+        [
+          "a hidden parameter without a default",
+          withParameters([{ slug: "a", type: "string", hidden: true }]),
+        ],
+        [
+          "a header name that isn't an HTTP token",
+          withRequest({ method: "GET", headers: { "X A": "a" } }),
+        ],
+        [
+          "a header value with a line break",
+          withRequest({ method: "GET", headers: { "X-A": "a\r\nX-B: b" } }),
+        ],
+        [
+          "a list default with a boolean item",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              default: [true],
+            },
+          ]),
+        ],
+        [
+          "a response path with a dotted index",
+          withResponse({ error_message: "errors.0.message" }),
+        ],
+        [
+          "a response path with a wildcard",
+          withResponse({ result: { a: { type: "json", path: "a[*]" } } }),
+        ],
+        [
+          "a response path that starts with a dot",
+          withResponse({ failure_when: [{ path: ".ok" }] }),
+        ],
+        [
+          "an http_action without its http_action key",
+          without(example("requestdiscount.yaml"), "http_action"),
+        ],
+        [
+          "the removed http_action_provider type",
+          {
+            ...without(example("posttoslack.yaml"), "http_action"),
+            type: "http_action_provider",
+            http_action_provider: { template: "slack/post_message" },
+          },
+        ],
+        ["no method", withRequest({ path: "/x" })],
+        ["an unknown method", withRequest({ method: "TRACE" })],
+        [
+          "a parameter of an unknown type",
+          withParameters([{ slug: "a", type: "uuid" }]),
+        ],
+        [
+          "an enum parameter without values",
+          withParameters([{ slug: "a", type: "enum" }]),
+        ],
+        [
+          "a list parameter without items",
+          withParameters([{ slug: "a", type: "list" }]),
+        ],
+        [
+          "a list of booleans",
+          withParameters([
+            { slug: "a", type: "list", items: { type: "boolean" } },
+          ]),
+        ],
+        [
+          "a list of lists",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "list", items: { type: "string" } },
+            },
+          ]),
+        ],
+        [
+          "a list of enums without values",
+          withParameters([
+            { slug: "a", type: "list", items: { type: "enum" } },
+          ]),
+        ],
+        [
+          "a list item with a default",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string", default: "x" },
+            },
+          ]),
+        ],
+        [
+          "a list with max_items over 1000",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              max_items: 1001,
+            },
+          ]),
+        ],
+        [
+          "a list with a negative min_items",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              min_items: -1,
+            },
+          ]),
+        ],
+        [
+          "a list with a scalar default",
+          withParameters([
+            {
+              slug: "a",
+              type: "list",
+              items: { type: "string" },
+              default: "x",
+            },
+          ]),
+        ],
+        [
+          "max_items on a string parameter",
+          withParameters([{ slug: "a", type: "string", max_items: 3 }]),
+        ],
+        [
+          "a string list item with a numeric limit",
+          withParameters([
+            { slug: "a", type: "list", items: { type: "string", min: 1 } },
+          ]),
+        ],
+        [
+          "a timeout over 30 seconds",
+          withRequest({ method: "GET", timeout_ms: 30001 }),
+        ],
+        ["a ttl_seconds of 0", withResponse({ cache: { ttl_seconds: 0 } })],
+        [
+          "a ttl_seconds of 3601",
+          withResponse({ cache: { ttl_seconds: 3601 } }),
+        ],
+        [
+          "a string ttl_seconds",
+          withResponse({ cache: { ttl_seconds: "300" } }),
+        ],
+        [
+          "another key in cache",
+          withResponse({ cache: { ttl_seconds: 60, stale: true } }),
+        ],
+        ["an empty cache", withResponse({ cache: {} })],
+        ["cache: true", withResponse({ cache: true })],
+        ...["PUT", "PATCH", "DELETE"].map((method): [string, Action] => [
+          `a cache on ${method}`,
+          withRequest({ method }, { cache: { ttl_seconds: 60 } }),
+        ]),
+        [
+          "a failure_when that isn't a list",
+          withResponse({ failure_when: { path: "ok" } }),
+        ],
+        [
+          "a failure_when path that isn't a string",
+          withResponse({ failure_when: [{ path: 1 }] }),
+        ],
+        [
+          "a failure_when path that is empty",
+          withResponse({ failure_when: [{ path: "" }] }),
+        ],
+        [
+          "a failure_when without a path",
+          withResponse({ failure_when: [{ equals: false }] }),
+        ],
+        [
+          "another key in a failure_when entry",
+          withResponse({ failure_when: [{ path: "ok", not: true }] }),
+        ],
+        [
+          "failure_when equals null",
+          withResponse({ failure_when: [{ path: "ok", equals: null }] }),
+        ],
+        [
+          "failure_when absent false",
+          withResponse({ failure_when: [{ path: "ok", absent: false }] }),
+        ],
+        [
+          "failure_when with equals and absent",
+          withResponse({
+            failure_when: [{ path: "ok", equals: 1, absent: true }],
+          }),
+        ],
+        ["a graphql body without a query", graphql({})],
+        ["a graphql body with a blank query", graphql({ query: "  " })],
+        [
+          "a graphql body with a non-string query",
+          graphql({ query: { a: 1 } }),
+        ],
+        [
+          "a graphql body with content",
+          graphql({ query: "{ a }", content: "x" }),
+        ],
+        [
+          "graphql variables that aren't an object",
+          graphql({ query: "{ a }", variables: [1] }),
+        ],
+        [
+          "a GET with a graphql body",
+          withRequest({
+            method: "GET",
+            body: { type: "graphql", query: "{ a }" },
+          }),
+        ],
+        [
+          "a GET with a json body",
+          withRequest({ method: "GET", body: { type: "json", content: {} } }),
+        ],
+      ])("rejects an HTTP action with %s", (_, action) => {
+        expect(validateAction(action).failed).toBe(1);
+      });
+    });
+
+    describe("services", () => {
+      type Service = Record<string, unknown>;
+
+      const example = (): Service =>
+        yaml.load(
+          readFileSync(join(EXAMPLES, "services", "crm.yaml"), "utf8"),
+        ) as Service; // The example service is a YAML map.
+
+      const validateService = (service: Service) => {
+        mkdirSync(join(workdir, "services"), { recursive: true });
+        writeFileSync(
+          join(workdir, "services", "service.yaml"),
+          yaml.dump(service),
+        );
+        return validateSchema({ folder: workdir });
+      };
+
+      const withRequest = (request: Service): Service => ({
+        ...example(),
+        request,
+      });
+
+      it("validates a service file as an HttpService", () => {
+        expect(validateService(example()).results).toEqual([
+          {
+            file: "services/service.yaml",
+            model: "HttpService",
+            status: "ok",
+            warnings: [],
+          },
+        ]);
+      });
+
+      it.each([
+        [
+          "only a name, an entity id and a URL",
+          {
+            name: "Echo",
+            entity_id: "eChOsErViCe0ExAmPlE01",
+            request: { url: "https://echo.example" },
+            "serdes/meta": [{ model: "HttpService" }],
+          },
+        ],
+        [
+          "null details",
+          {
+            ...example(),
+            description: null,
+            secrets: null,
+            variables: null,
+            response: null,
+          },
+        ],
+        [
+          "a secret without origins and a variable without a default",
+          {
+            ...example(),
+            secrets: [{ name: "a" }],
+            variables: [{ name: "b" }],
+          },
+        ],
+        [
+          "every key of a response",
+          {
+            ...example(),
+            response: {
+              success_status: [200, 201],
+              error_message: "errors[0].message",
+              failure_when: [{ path: "errors" }],
+              result: {
+                id: "string",
+                name: { path: "data.name", type: "string" },
+              },
+              cache: { ttl_seconds: 300 },
+            },
+          },
+        ],
+        [
+          "headers, a timeout and the identity",
+          withRequest({
+            url: "{{variables.crm_base_url}}/api",
+            headers: { "X-Key": "{{secrets.crm_api_token}}" },
+            timeout_ms: 5000,
+            sign_identity: true,
+          }),
+        ],
+      ])("accepts a service with %s", (_, service) => {
+        expect(validateService(service).failed).toBe(0);
+      });
+
+      it.each([
+        ["an unknown key", { ...example(), parameters: [] }],
+        ["no name", (({ name: _name, ...service }) => service)(example())],
+        ["an empty name", { ...example(), name: "" }],
+        [
+          "no request",
+          (({ request: _request, ...service }) => service)(example()),
+        ],
+        ["a request without a url", withRequest({ headers: {} })],
+        ["a blank url", withRequest({ url: " " })],
+        ["a url with a query", withRequest({ url: "https://x.example/?a=1" })],
+        ["a url with a fragment", withRequest({ url: "https://x.example/#a" })],
+        ["a method", withRequest({ url: "https://x.example", method: "GET" })],
+        ["a path", withRequest({ url: "https://x.example", path: "/x" })],
+        [
+          "a query",
+          withRequest({ url: "https://x.example", query: { a: "b" } }),
+        ],
+        [
+          "a body",
+          withRequest({ url: "https://x.example", body: { type: "none" } }),
+        ],
+        [
+          "a header value with a line break",
+          withRequest({ url: "https://x.example", headers: { "X-A": "a\nb" } }),
+        ],
+        [
+          "a secrets entry without a name",
+          { ...example(), secrets: [{ description: "A token" }] },
+        ],
+        [
+          "a secrets entry with a slot",
+          { ...example(), secrets: [{ name: "a", slot: "b" }] },
+        ],
+        [
+          "a secret name that isn't an identifier",
+          { ...example(), secrets: [{ name: "crm token" }] },
+        ],
+        [
+          "a secret origin with a path",
+          {
+            ...example(),
+            secrets: [{ name: "a", allowed_hosts: ["https://x.example/api"] }],
+          },
+        ],
+        [
+          "no secret origins",
+          { ...example(), secrets: [{ name: "a", allowed_hosts: [] }] },
+        ],
+        [
+          "a variable default that isn't text",
+          { ...example(), variables: [{ name: "a", default: 1 }] },
+        ],
+        [
+          "a variable with allowed origins",
+          {
+            ...example(),
+            variables: [{ name: "a", allowed_hosts: ["https://x.example"] }],
+          },
+        ],
+        ["cache: false", { ...example(), response: { cache: false } }],
+        ["an unknown response key", { ...example(), response: { retries: 3 } }],
+      ])("rejects a service with %s", (_, service) => {
+        expect(validateService(service).failed).toBe(1);
       });
     });
 

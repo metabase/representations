@@ -1,0 +1,16 @@
+name: whoami
+description: Ask the CRM who is calling, from the signed identity
+entity_id: Hk-7p5JHPqGp9Q2oM5r5n
+collection_id: dApPcOlLeCtIoN0ExAmP1
+type: http_action
+http_action:
+  service: cRmSeRvIcE0ExAmPlE0x1
+  request:
+    method: GET
+    path: /identity/whoami
+  response:
+    result:
+      email: { path: user.email, type: string }
+      groups: { path: user.groups, type: json }
+serdes/meta:
+- model: Action

@@ -1,12 +1,18 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 title: Action
 description: >
-  An action that writes to a database. A query action runs parameterized SQL and
-  lives in a collection like a card. An implicit action creates, updates, or
-  deletes one row of a table: the table its `implicit` entry names, or, for an
-  action of a model, the model card's table. Attaching any action to a model is
-  deprecated. Exactly one of `implicit` and `query` holds the action's
-  definition, the one its `type` names.
+  An action that writes to a database or calls an external HTTP API. A query
+  action runs parameterized SQL and lives in a collection like a card. An
+  implicit action creates, updates, or deletes one row of a table: the table its
+  `implicit` entry names, or, for an action of a model, the model card's table.
+  Attaching any action to a model is deprecated. Exactly one of `implicit` and
+  `query` holds the definition of either, the one its `type` names. An HTTP
+  action lives in its data app's collection, and its `http_action` map holds
+  its definition: the service it calls and what it adds to the service's
+  request. Its `name` is an identifier, and its file has no `query`,
+  `implicit`, `parameters`, `parameter_mappings`, `visualization_settings`,
+  `model_id` or `public_uuid`: Metabase computes its parameters from its
+  definition.
 type: object
 required:
   - name
@@ -21,14 +27,18 @@ properties:
     $ref: "common/id.yaml#/$defs/entity_id"
   type:
     type: string
-    description: Which of `implicit` or `query` defines the action
+    description: >
+      Which of `implicit`, `query` or `http_action` defines the action
     enum:
       - implicit
       - query
+      - http_action
   collection_id:
     description: >
       Collection FK (entity_id); null for the root collection. An action with a
-      model is always in its model's collection.
+      model is always in its model's collection. A data app's collection
+      holds only implicit actions on a table and HTTP actions. An HTTP
+      action's is always its data app's collection, in the data-apps namespace.
     type: [string, "null"]
     if: { type: string }
     then: { $ref: "common/id.yaml#/$defs/entity_id" }
@@ -102,10 +112,14 @@ properties:
         dataset_query:
           description: The native query the action runs, with its template tags
           $ref: "common/query.yaml"
+  http_action:
+    description: The definition of an action of type `http_action`; omit it for any other type
+    $ref: "#/$defs/http_action"
   parameters:
     type: array
     description: >
-      The action's inputs. A query action maps each one to a template tag of
+      The action's inputs. An HTTP action has none here: its typed parameters
+      are in its `http_action` map. A query action maps each one to a template tag of
       its query; an implicit action's are computed from its table's fields
       (without sensitive and retired ones) or its model's, and stored empty.
     items:
@@ -214,4 +228,236 @@ allOf:
             implicit: { type: array, items: { type: object, required: [table_id], properties: { table_id: { type: array } } } }
   - if: { properties: { type: { const: query } }, required: [type] }
     then: { required: [query], properties: { query: { type: array, minItems: 1 } } }
+  - if: { properties: { type: { enum: [implicit, query] } }, required: [type] }
+    then: { properties: { http_action: false } }
+  - if: { properties: { type: { const: http_action } }, required: [type] }
+    then:
+      required: [http_action, collection_id]
+      properties:
+        name: { $ref: "common/http.yaml#/$defs/name" }
+        collection_id: { type: string }
+        implicit: false
+        query: false
+        parameters: false
+        parameter_mappings: { type: "null" }
+        visualization_settings: { type: "null" }
+        model_id: { type: "null" }
+        public_uuid: { type: "null" }
 additionalProperties: true
+$defs:
+  parameter:
+    description: A typed parameter of an HTTP action, checked on the server before the call
+    type: object
+    required: [slug, type]
+    properties:
+      slug: { $ref: "common/http.yaml#/$defs/name" }
+      type:
+        enum: [string, integer, number, boolean, date, datetime, enum, list]
+      name: { type: string }
+      description: { type: [string, "null"] }
+      required: { type: boolean }
+      hidden:
+        type: boolean
+        description: Not shown to the caller, and fixed to its `default`, which it needs
+    if: { properties: { hidden: { const: true } }, required: [hidden] }
+    then: { required: [default] }
+    allOf:
+      - if: { properties: { type: { const: string } } }
+        then:
+          properties:
+            default: { type: string }
+            max_length: { type: integer, minimum: 1 }
+      - if: { properties: { type: { const: integer } } }
+        then:
+          properties:
+            default: { type: integer }
+            min: { type: integer }
+            max: { type: integer }
+      - if: { properties: { type: { const: number } } }
+        then:
+          properties:
+            default: { type: number }
+            min: { type: number }
+            max: { type: number }
+      - if: { properties: { type: { const: boolean } } }
+        then:
+          properties:
+            default: { type: boolean }
+      - if: { properties: { type: { enum: [date, datetime] } } }
+        then:
+          properties:
+            default: { type: string }
+      - if: { properties: { type: { const: enum } } }
+        then:
+          required: [values]
+          properties:
+            values: { $ref: "common/http.yaml#/$defs/values" }
+            default: { type: string }
+      - if: { properties: { type: { const: list } } }
+        then:
+          required: [items]
+          properties:
+            items: { $ref: "#/$defs/list_items" }
+            min_items: { $ref: "#/$defs/item_count" }
+            max_items: { $ref: "#/$defs/item_count" }
+            default: { $ref: "#/$defs/list_default" }
+    unevaluatedProperties: false
+  list_default:
+    description: >
+      The default of a list parameter: strings and numbers, which Metabase checks
+      against the item type
+    type: array
+    items: { type: [string, number] }
+  item_count:
+    type: integer
+    minimum: 0
+    maximum: 1000
+  list_items:
+    description: >
+      The type of a list parameter's items and their limits. An item is never
+      a boolean or a list, and has no slug, default or other parameter keys.
+    type: object
+    required: [type]
+    properties:
+      type: { enum: [string, integer, number, date, datetime, enum] }
+    allOf:
+      - if: { properties: { type: { const: string } } }
+        then:
+          properties:
+            max_length: { type: integer, minimum: 1 }
+      - if: { properties: { type: { const: integer } } }
+        then:
+          properties:
+            min: { type: integer }
+            max: { type: integer }
+      - if: { properties: { type: { const: number } } }
+        then:
+          properties:
+            min: { type: number }
+            max: { type: number }
+      - if: { properties: { type: { const: enum } } }
+        then:
+          required: [values]
+          properties:
+            values: { $ref: "common/http.yaml#/$defs/values" }
+    unevaluatedProperties: false
+  body:
+    description: >
+      The request body by `type`: `json` with any JSON value but null as its
+      `content`, `form` with a map of name to template, `text` with one
+      template, `graphql` with a `query` that is sent as written and optional
+      GraphQL `variables`, or `none`
+    type: object
+    required: [type]
+    oneOf:
+      - type: object
+        required: [type, content]
+        additionalProperties: false
+        properties:
+          type: { const: json }
+          content: { not: { type: "null" } }
+      - type: object
+        required: [type, content]
+        additionalProperties: false
+        properties:
+          type: { const: form }
+          content: { $ref: "common/http.yaml#/$defs/string_map" }
+      - type: object
+        required: [type, content]
+        additionalProperties: false
+        properties:
+          type: { const: text }
+          content: { type: string }
+      - type: object
+        required: [type, query]
+        additionalProperties: false
+        properties:
+          type: { const: graphql }
+          query:
+            type: string
+            description: The GraphQL document, sent as written and never templated
+            minLength: 1
+            pattern: \S
+          variables:
+            type: object
+            description: The GraphQL variables, a map filled in as a `json` body's content is
+      - type: object
+        additionalProperties: false
+        properties:
+          type: { const: none }
+  request:
+    description: >
+      What an HTTP action adds to its service's request. The `path`, header
+      and query values, and the strings of the body are templates with
+      `{{namespace.name}}` placeholders and `[[optional]]` blocks.
+    type: object
+    required: [method]
+    additionalProperties: false
+    properties:
+      method: { enum: [GET, POST, PUT, PATCH, DELETE] }
+      path:
+        type: string
+        description: >
+          The part of the URL after the service's `url`: empty, or a `/` and
+          more but not `//`, with no query or fragment, so that it can't move
+          the request to another host
+        pattern: ^(?:/(?!/)[^?#]*)?$
+      headers:
+        description: Added to the service's; a name equal to one of the service's, ignoring case, replaces it
+        $ref: "common/http.yaml#/$defs/headers"
+      query: { $ref: "common/http.yaml#/$defs/string_map" }
+      body: { $ref: "#/$defs/body" }
+      timeout_ms:
+        description: Replaces the service's
+        $ref: "common/http.yaml#/$defs/timeout_ms"
+    if: { properties: { method: { const: GET } }, required: [method] }
+    then:
+      properties:
+        body:
+          type: object
+          properties:
+            type: { const: none }
+  http_action:
+    description: >
+      The definition of an action of type `http_action`: the service it calls,
+      its typed parameters, what it adds to the service's request and how it
+      reads the response. Its `{{secrets.*}}` and `{{variables.*}}`
+      placeholders name the secrets and variables of its service.
+    type: object
+    required: [service, request]
+    additionalProperties: false
+    properties:
+      service:
+        description: The entity id of the service the action calls
+        $ref: "common/id.yaml#/$defs/entity_id"
+      parameters:
+        type: array
+        items: { $ref: "#/$defs/parameter" }
+      request: { $ref: "#/$defs/request" }
+      response:
+        description: >
+          Each key replaces its service's key of the same name, except `cache`,
+          which only narrows the service's: `false` keeps no result, and a TTL
+          lowers the service's. An action can't cache when its service doesn't.
+        $ref: "common/http.yaml#/$defs/response"
+        type: object
+        properties:
+          cache:
+            oneOf:
+              - { const: false }
+              - { $ref: "common/http.yaml#/$defs/cache" }
+        unevaluatedProperties: false
+    if:
+      properties:
+        request:
+          type: object
+          properties: { method: { enum: [PUT, PATCH, DELETE] } }
+          required: [method]
+      required: [request]
+    then:
+      properties:
+        response:
+          description: A write method keeps no result
+          type: object
+          properties:
+            cache: { const: false }

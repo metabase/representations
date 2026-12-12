@@ -1,0 +1,26 @@
+name: postToSlack
+description: Post a message to the support channel
+entity_id: sLaCkPoStMeSsAgE0ExA1
+collection_id: dApPcOlLeCtIoN0ExAmP1
+type: http_action
+http_action:
+  service: IV7OKnQHmFV6Q2_ugBPA_
+  parameters:
+  - slug: text
+    type: string
+    required: true
+    max_length: 500
+  request:
+    method: POST
+    path: /chat.postMessage
+    body:
+      type: json
+      content:
+        channel: C0123456789
+        text: "{{params.text}}"
+    timeout_ms: 8000
+  response:
+    result:
+      ts: string
+serdes/meta:
+- model: Action

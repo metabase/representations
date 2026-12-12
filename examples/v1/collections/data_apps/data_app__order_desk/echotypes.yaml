@@ -1,0 +1,44 @@
+name: echoTypes
+description: Send a value of each parameter type to an echo endpoint, which answers with the request it got
+entity_id: o727Wyi5yly-_i6LKk5HH
+collection_id: dApPcOlLeCtIoN0ExAmP1
+type: http_action
+http_action:
+  service: cRmSeRvIcE0ExAmPlE0x1
+  parameters:
+  - slug: path_value
+    type: string
+    required: true
+  - slug: count
+    type: integer
+  - slug: ratio
+    type: number
+  - slug: flag
+    type: boolean
+  - slug: day
+    type: date
+  - slug: note
+    type: string
+  - slug: tags
+    type: list
+    items: { type: string }
+  request:
+    method: POST
+    path: "/echo/items/{{params.path_value}}"
+    query:
+      note: "{{params.note}}"
+    body:
+      type: json
+      content:
+        count: "{{params.count}}"
+        ratio: "{{params.ratio}}"
+        flag: "{{params.flag}}"
+        day: "{{params.day}}"
+        tags: "{{params.tags}}"
+        label: "count={{params.count}}[[ note={{params.note}}]]"
+  response:
+    result:
+      raw_path: { path: rawPath, type: string }
+      body: { path: body, type: json }
+serdes/meta:
+- model: Action
