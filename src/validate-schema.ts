@@ -23,11 +23,13 @@ const IMPORT_PATHS = [
   "collections/**/*.yaml",
   "custom_viz_plugins/*/custom_viz_plugin.yaml",
   "data_apps/*/data_app.yaml",
+  "data_test_fixtures/**/*.yaml",
   "databases/**/segments/**/*.yaml",
   "databases/**/measures/**/*.yaml",
   "metabots/**/*.yaml",
   "python_libraries/**/*.yaml",
   "python-libraries/**/*.yaml",
+  "test_suites/**/*.yaml",
   "transforms/**/*.yaml",
 ];
 

@@ -1,0 +1,52 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: TestFixture
+description: >
+  Rows for one table that any number of data tests use as the data of an
+  input (format: fixture). A fixture names no table; the input that uses it
+  does. Stored in data_test_fixtures/, in a file named after the fixture.
+type: object
+required:
+  - name
+  - entity_id
+  - creator_id
+  - format
+  - columns
+  - rows
+  - serdes/meta
+properties:
+  name:
+    $ref: "common/data_test.yaml#/$defs/non_blank_string"
+    description: Fixture name
+  entity_id:
+    $ref: "common/id.yaml#/$defs/entity_id"
+  creator_id:
+    $ref: "common/id.yaml#/$defs/user_id"
+  format:
+    type: string
+    const: rows
+    description: How the fixture holds its data; rows is the only format
+  columns:
+    $ref: "common/data_test.yaml#/$defs/columns"
+  rows:
+    $ref: "common/data_test.yaml#/$defs/rows"
+  created_at:
+    type: string
+    description: ISO 8601 timestamp
+    format: date-time
+  serdes/meta:
+    type: array
+    description: Identity path for serialization
+    items:
+      type: object
+      required:
+        - model
+      properties:
+        id:
+          type: string
+          description: Entity identifier (matches entity_id)
+        label:
+          type: string
+          description: Slugified name
+        model:
+          type: string
+          const: TestFixture

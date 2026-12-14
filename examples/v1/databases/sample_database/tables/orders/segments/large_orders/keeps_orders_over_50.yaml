@@ -1,0 +1,29 @@
+name: Keeps orders over 50
+entity_id: iNsXAbyAtAXP_PuT_8Vyq
+segment_id: OaFXAvEzPvu9ZXW5PUMRa
+creator_id: admin@example.com
+inputs:
+- table:
+    name: ORDERS
+  format: rows
+  columns:
+  - name: ID
+    cast_type: INTEGER
+  - name: TOTAL
+    cast_type: REAL
+  rows:
+  - ID: 1
+    TOTAL: 50.0
+  - ID: 2
+    TOTAL: 50.01
+expectations:
+- type: equals
+  name: only the order over 50
+  format: rows
+  columns:
+  - name: ID
+    cast_type: INTEGER
+  rows:
+  - ID: 2
+serdes/meta:
+- model: SegmentTest
