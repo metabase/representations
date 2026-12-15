@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   import-test:
-    runs-on: ubuntu-latest
+    runs-on: ${{vars.DEFAULT_RUNNER_KEY }}
 
     steps:
       - uses: actions/checkout@v7
