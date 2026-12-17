@@ -57,6 +57,23 @@ properties:
     items:
       type: string
       pattern: ^\s*[Hh][Tt][Tt][Pp][Ss]?://(?:\*\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?::[0-9]+)?/*\s*$
+  allowed_actions:
+    type: array
+    description: >
+      The data actions the app may run besides the actions in its own
+      collection, each once: actions with no model, at the data actions root or
+      in a data actions collection, HTTP actions among them. Each must be on
+      the instance or in the same import. The export writes them sorted by
+      entity id, and `[]` for none.
+    uniqueItems: true
+    items:
+      type: object
+      required:
+        - action_id
+      properties:
+        action_id:
+          description: Action FK (entity_id)
+          $ref: "common/id.yaml#/$defs/entity_id"
   serdes/meta:
     type: array
     description: Identity path for serialization, a single `DataApp` entry

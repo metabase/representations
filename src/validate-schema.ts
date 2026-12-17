@@ -29,6 +29,7 @@ const IMPORT_PATHS = [
   "metabots/**/*.yaml",
   "python_libraries/**/*.yaml",
   "python-libraries/**/*.yaml",
+  "services/*.yaml",
   "test_suites/**/*.yaml",
   "transforms/**/*.yaml",
 ];

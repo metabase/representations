@@ -1,0 +1,5 @@
+name: CRM
+namespace: data-actions
+entity_id: cRmAcTiOnS0ExAmPlE0x1
+serdes/meta:
+- model: Collection
