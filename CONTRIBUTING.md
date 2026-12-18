@@ -6,7 +6,7 @@ Releases are published automatically by the **Release to NPM** GitHub Actions wo
 
 To cut a release, bump `version` in `package.json` and merge to `main`.
 
-The workflow requires an `NPM_RELEASE_TOKEN` secret with publish access to the `@metabase` npm org.
+Stable releases use npm trusted publishing instead of a token. In the npm settings for `@metabase/representations`, configure a GitHub Actions trusted publisher with organization `metabase`, repository `representations`, and workflow filename `release.yml`. Leave the environment name blank.
 
 ## Alpha builds
 

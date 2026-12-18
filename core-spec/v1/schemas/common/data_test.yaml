@@ -1,0 +1,226 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: DataTest
+description: >
+  Shared definitions of data tests (transform, card, segment, measure and
+  action tests) and test fixtures: test data that stands in for the tables the
+  entity under test reads, and checks made after it runs.
+
+$defs:
+  non_blank_string:
+    type: string
+    pattern: "\\S"
+
+  table:
+    type: object
+    description: A table read by the entity under test, by schema and name
+    additionalProperties: false
+    required:
+      - name
+    properties:
+      schema:
+        description: Schema name (null or omitted for schemaless databases)
+        type: [string, "null"]
+        if: { type: string }
+        then: { $ref: "#/$defs/non_blank_string" }
+      name:
+        $ref: "#/$defs/non_blank_string"
+        description: Table name
+
+  column:
+    type: object
+    description: A column of inline test data and the type its cells are cast to
+    additionalProperties: false
+    required:
+      - name
+      - cast_type
+    properties:
+      name:
+        $ref: "#/$defs/non_blank_string"
+        description: Column name
+      cast_type:
+        $ref: "#/$defs/non_blank_string"
+        description: >
+          Type the cells are cast to, as the warehouse spells it in a CAST
+          (e.g. "INTEGER", "TEXT", "NUMERIC(12,2)")
+
+  columns:
+    type: array
+    minItems: 1
+    items:
+      $ref: "#/$defs/column"
+
+  rows:
+    type: array
+    description: >
+      Rows keyed by column name. Each row must carry exactly the declared
+      columns.
+    items:
+      type: object
+      additionalProperties:
+        type: [string, number, boolean, "null"]
+
+  input:
+    type: object
+    description: >
+      An input table replaced with test data: written out as rows (format:
+      rows), returned by a SQL query against the database of the entity under
+      test (format: sql), or read from a test fixture (format: fixture).
+    required:
+      - format
+      - table
+    properties:
+      format:
+        type: string
+        enum:
+          - rows
+          - sql
+          - fixture
+    allOf:
+      - if:
+          required:
+            - format
+          properties:
+            format: { const: rows }
+        then:
+          additionalProperties: false
+          required:
+            - columns
+            - rows
+          properties:
+            format: true
+            table: { $ref: "#/$defs/table" }
+            columns: { $ref: "#/$defs/columns" }
+            rows: { $ref: "#/$defs/rows" }
+      - if:
+          required:
+            - format
+          properties:
+            format: { const: sql }
+        then:
+          additionalProperties: false
+          required:
+            - sql
+          properties:
+            format: true
+            table: { $ref: "#/$defs/table" }
+            sql: { $ref: "#/$defs/non_blank_string" }
+      - if:
+          required:
+            - format
+          properties:
+            format: { const: fixture }
+        then:
+          additionalProperties: false
+          required:
+            - fixture_id
+          properties:
+            format: true
+            table: { $ref: "#/$defs/table" }
+            fixture_id:
+              $ref: "#/$defs/non_blank_string"
+              description: TestFixture FK (entity_id of the fixture)
+
+  inputs:
+    type: array
+    description: >
+      Test data for the tables the entity under test reads, and for the tables
+      an action writes. Each of those tables needs one; a transform's target
+      table needs none. An input for any other table is refused.
+    items:
+      $ref: "#/$defs/input"
+
+  expectation:
+    type: object
+    description: >
+      A check made after the entity under test runs. `equals` checks that the
+      output, read over the declared columns, holds exactly the declared rows;
+      `empty` checks that a SQL query returns no rows.
+    required:
+      - type
+      - name
+    properties:
+      type:
+        type: string
+        enum:
+          - equals
+          - empty
+      name:
+        $ref: "#/$defs/non_blank_string"
+    allOf:
+      - if:
+          required:
+            - type
+          properties:
+            type: { const: equals }
+        then:
+          required:
+            - format
+          properties:
+            format:
+              type: string
+              enum:
+                - rows
+                - sql
+          allOf:
+            - if:
+                required:
+                  - format
+                properties:
+                  format: { const: rows }
+              then:
+                additionalProperties: false
+                required:
+                  - columns
+                  - rows
+                properties:
+                  type: true
+                  name: true
+                  format: true
+                  columns: { $ref: "#/$defs/columns" }
+                  rows: { $ref: "#/$defs/rows" }
+            - if:
+                required:
+                  - format
+                properties:
+                  format: { const: sql }
+              then:
+                additionalProperties: false
+                required:
+                  - sql
+                properties:
+                  type: true
+                  name: true
+                  format: true
+                  sql: { $ref: "#/$defs/non_blank_string" }
+      - if:
+          required:
+            - type
+          properties:
+            type: { const: empty }
+        then:
+          additionalProperties: false
+          required:
+            - sql
+          properties:
+            type: true
+            name: true
+            sql: { $ref: "#/$defs/non_blank_string" }
+
+  expectations:
+    type: array
+    description: >
+      Checks made after the entity under test runs. Names must be unique within
+      a test.
+    items:
+      $ref: "#/$defs/expectation"
+
+  now:
+    type:
+      - string
+      - "null"
+    format: date-time
+    description: >
+      The moment the entity under test reads as the current time when a run
+      compiles it: a quoted ISO-8601 date-time with an offset, from
+      1970-01-01T00:00:01Z to 2038-01-19T03:14:07Z. YAML reads an unquoted
+      date-time as a date, which Metabase refuses.

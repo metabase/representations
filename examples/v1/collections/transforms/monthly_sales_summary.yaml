@@ -1,12 +1,12 @@
 name: Monthly Sales Summary
 entity_id: w7EfUbsxLA7kXBHVXgeaZ
 creator_id: admin@example.com
-source_database_id: Sample Database
+source_database_id: Sample Postgres
 source:
   type: query
   query:
     "lib/type": mbql/query
-    database: Sample Database
+    database: Sample Postgres
     stages:
       - "lib/type": mbql.stage/native
         native: |-
@@ -19,9 +19,9 @@ source:
           JOIN PRODUCTS p ON o.PRODUCT_ID = p.ID
           GROUP BY 1, 2
 target:
-  database: Sample Database
+  database: Sample Postgres
   type: table
-  schema: TRANSFORMS
+  schema: transforms
   name: monthly_sales_summary
 serdes/meta:
 - model: Transform

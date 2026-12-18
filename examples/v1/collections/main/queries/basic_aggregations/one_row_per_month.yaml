@@ -1,0 +1,17 @@
+name: One row per month
+entity_id: J_9YRVtYyLLS3KU_T9n2r
+card_id: h5F2EjHsRd73Dqqh8sAtd
+creator_id: admin@example.com
+description: Orders from two months give two rows
+now: '2026-03-01T00:00:00Z'
+inputs:
+- table:
+    name: ORDERS
+  format: fixture
+  fixture_id: WFO0eULl6YVQa0g0XHt3B
+expectations:
+- type: empty
+  name: no month twice
+  sql: SELECT CREATED_AT FROM {{output}} GROUP BY CREATED_AT HAVING COUNT(*) > 1
+serdes/meta:
+- model: CardTest

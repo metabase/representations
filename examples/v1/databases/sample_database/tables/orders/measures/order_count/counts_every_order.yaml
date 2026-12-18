@@ -1,0 +1,20 @@
+name: Counts every order
+entity_id: CDOz-ovI_vWpC3Oyop9d3
+measure_id: DBap2523KuN4Lt-cYrUjF
+creator_id: admin@example.com
+inputs:
+- table:
+    name: ORDERS
+  format: fixture
+  fixture_id: WFO0eULl6YVQa0g0XHt3B
+expectations:
+- type: equals
+  name: three orders
+  format: rows
+  columns:
+  - name: result
+    cast_type: BIGINT
+  rows:
+  - result: 3
+serdes/meta:
+- model: MeasureTest
