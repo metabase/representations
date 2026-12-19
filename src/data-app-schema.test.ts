@@ -71,6 +71,17 @@ describe("data app manifest schema", () => {
       "a wildcard host with a port",
       { ...MANIFEST, allowed_hosts: ["https://*.internal.example.com:8443"] },
     ],
+    [
+      "sorted allowed actions",
+      {
+        ...MANIFEST,
+        allowed_actions: [
+          { action_id: "2cfpNUk0Pb5sItOz4jVAg" },
+          { action_id: "sLaCkPoStMeSsAgE0ExA1" },
+        ],
+      },
+    ],
+    ["no allowed actions", { ...MANIFEST, allowed_actions: [] }],
   ])("accepts %s", (_, manifest) => {
     expect(
       validateManifest(manifest),
@@ -140,6 +151,32 @@ describe("data app manifest schema", () => {
     [
       "an allowed host that is only a wildcard",
       { ...MANIFEST, allowed_hosts: ["*"] },
+    ],
+    [
+      "an allowed action that isn't a NanoID",
+      { ...MANIFEST, allowed_actions: [{ action_id: "requestDiscount" }] },
+    ],
+    [
+      "an allowed action given as a bare entity ID",
+      { ...MANIFEST, allowed_actions: ["2cfpNUk0Pb5sItOz4jVAg"] },
+    ],
+    [
+      "an allowed action without an action_id",
+      { ...MANIFEST, allowed_actions: [{}] },
+    ],
+    [
+      "an action allowed twice",
+      {
+        ...MANIFEST,
+        allowed_actions: [
+          { action_id: "2cfpNUk0Pb5sItOz4jVAg" },
+          { action_id: "2cfpNUk0Pb5sItOz4jVAg" },
+        ],
+      },
+    ],
+    [
+      "allowed actions that aren't a list",
+      { ...MANIFEST, allowed_actions: "2cfpNUk0Pb5sItOz4jVAg" },
     ],
   ])("rejects %s", (_, manifest) => {
     expect(validateManifest(manifest)).toBe(false);
